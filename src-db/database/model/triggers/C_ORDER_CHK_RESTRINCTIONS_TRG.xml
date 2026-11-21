@@ -3,6 +3,7 @@
     <trigger name="C_ORDER_CHK_RESTRINCTIONS_TRG" table="C_ORDER" fires="before" insert="true" update="true" delete="true" foreach="row">
       <body><![CDATA[
 v_n NUMBER;
+v_allowpricelistchange VARCHAR2(60);
 v_DateNull DATE := TO_DATE('01-01-1900','DD-MM-YYYY');
 
 BEGIN
@@ -52,7 +53,19 @@ BEGIN
       OR(COALESCE(:OLD.A_ASSET_ID, '0') <> COALESCE(:NEW.A_ASSET_ID, '0')))) THEN
       RAISE_APPLICATION_ERROR(-20000, '@20501@') ;
     END IF;
-    IF (COALESCE(:OLD.C_BPartner_ID, '0')!=COALESCE(:NEW.C_BPartner_ID, '0')) OR (COALESCE(:OLD.M_PriceList_ID,'0') != COALESCE(:NEW.M_PriceList_ID,'0')) OR (COALESCE(:old.C_Currency_ID, '0') != COALESCE(:NEW.C_Currency_ID, '0')) THEN
+    -- Extension point: a module can allow changing the price list and currency of an order that
+    -- already has lines by providing the preference AllowPriceListChangeWithLines = 'Y'.
+    -- Without that preference the original behaviour is kept. See CONDITIONAL_CORE_EXTENSION_PATTERN.md
+    v_allowpricelistchange := 'N';
+    IF (COALESCE(:OLD.M_PriceList_ID,'0') != COALESCE(:NEW.M_PriceList_ID,'0')) OR (COALESCE(:old.C_Currency_ID, '0') != COALESCE(:NEW.C_Currency_ID, '0')) THEN
+      BEGIN
+        v_allowpricelistchange := COALESCE(AD_GET_PREFERENCE_VALUE('AllowPriceListChangeWithLines', 'Y', :NEW.AD_Client_ID, :NEW.AD_Org_ID, NULL, NULL, NULL), 'N');
+      EXCEPTION
+        WHEN OTHERS THEN
+          v_allowpricelistchange := 'N';
+      END;
+    END IF;
+    IF (COALESCE(:OLD.C_BPartner_ID, '0')!=COALESCE(:NEW.C_BPartner_ID, '0')) OR (((COALESCE(:OLD.M_PriceList_ID,'0') != COALESCE(:NEW.M_PriceList_ID,'0')) OR (COALESCE(:old.C_Currency_ID, '0') != COALESCE(:NEW.C_Currency_ID, '0'))) AND v_allowpricelistchange <> 'Y') THEN
       SELECT COUNT(*)
         INTO v_n
         FROM C_ORDERLINE
