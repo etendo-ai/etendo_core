@@ -29,6 +29,7 @@
    v_n NUMBER;
    v_count NUMBER;
    v_result NUMBER;
+   v_allowpricelistchange VARCHAR2(60);
    
    v_OldOrderPORef C_ORDER.POREFERENCE%TYPE:=null;
    v_newOrderPORef C_ORDER.POREFERENCE%TYPE:=null;
@@ -70,7 +71,19 @@ BEGIN
            END IF;
         END IF;
     END IF;
-      IF (COALESCE(:OLD.C_BPartner_ID, '0')!=COALESCE(:NEW.C_BPartner_ID, '0')) OR (COALESCE(:OLD.M_PriceList_ID,'0') != COALESCE(:NEW.M_PriceList_ID,'0'))  THEN
+      -- Extension point: a module can allow changing the price list (and currency, where checked)
+      -- of an invoice that already has lines by providing the preference AllowPriceListChangeWithLines = 'Y'.
+      -- Without that preference the original behaviour is kept. See CONDITIONAL_CORE_EXTENSION_PATTERN.md
+      v_allowpricelistchange := 'N';
+      IF (COALESCE(:OLD.M_PriceList_ID,'0') != COALESCE(:NEW.M_PriceList_ID,'0')) THEN
+        BEGIN
+          v_allowpricelistchange := COALESCE(AD_GET_PREFERENCE_VALUE('AllowPriceListChangeWithLines', 'Y', :NEW.AD_Client_ID, :NEW.AD_Org_ID, NULL, NULL, NULL), 'N');
+        EXCEPTION
+          WHEN OTHERS THEN
+            v_allowpricelistchange := 'N';
+        END;
+      END IF;
+      IF (COALESCE(:OLD.C_BPartner_ID, '0')!=COALESCE(:NEW.C_BPartner_ID, '0')) OR ((COALESCE(:OLD.M_PriceList_ID,'0') != COALESCE(:NEW.M_PriceList_ID,'0')) AND v_allowpricelistchange <> 'Y')  THEN
       SELECT COUNT(*)
         INTO v_n
         FROM C_INVOICELINE
