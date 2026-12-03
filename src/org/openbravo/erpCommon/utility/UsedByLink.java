@@ -384,9 +384,23 @@ public class UsedByLink extends HttpSecureAppServlet {
 
       if (data != null && data.length > 0) {
         final Vector<UsedByLinkData> vecTotal = new Vector<UsedByLinkData>();
-        for (int i = 0; i < data.length; i++) {
+        String tabTableName = null;
+        boolean tabTableNameFailed = false;
+        try {
+          tabTableName = UsedByLinkData.getTabTableName(this, tableId);
+        } catch (Exception e) {
+          // same outcome as before: nothing could be computed for any tab
+          tabTableNameFailed = true;
+          log4j.warn("Couldn't get table name for table " + tableId, e);
+        }
+        for (int i = 0; i < data.length && !tabTableNameFailed; i++) {
           if (log4j.isDebugEnabled()) {
             log4j.debug("***Referenced tab: " + data[i].adTabId);
+          }
+          final boolean notAccessibleTab = "N".equals(data[i].accessible);
+          if (notAccessibleTab && nonAccessible) {
+            // result cannot change anymore
+            continue;
           }
           try {
             final UsedByLinkData[] dataRef = UsedByLinkData.windowRef(this, data[i].adTabId);
@@ -398,23 +412,30 @@ public class UsedByLink extends HttpSecureAppServlet {
               log4j.debug("***   Referenced where clause (1): " + strWhereClause);
             }
             strWhereClause += getAditionalWhereClause(vars, strWindow, data[i].adTabId,
-                data[i].tablename, keyColumn, data[i].columnname,
-                UsedByLinkData.getTabTableName(this, tableId));
+                data[i].tablename, keyColumn, data[i].columnname, tabTableName);
             if (log4j.isDebugEnabled()) {
               log4j.debug("***   Referenced where clause (2): " + strWhereClause);
             }
             if (!nonAccessible) {
               final String strNonAccessibleWhere = strWhereClause + " AND AD_ORG_ID NOT IN ("
                   + vars.getUserOrg() + ")";
-              if (!UsedByLinkData
-                  .countLinks(this, data[i].tablename, data[i].columnname, keyId,
-                      strNonAccessibleWhere)
-                  .equals("0")) {
+              if ("Y".equals(UsedByLinkData.existsLinks(this, data[i].tablename,
+                  data[i].columnname, keyId, strNonAccessibleWhere))) {
                 nonAccessible = true;
               }
             }
             strWhereClause += " AND AD_ORG_ID IN (" + vars.getUserOrg() + ") AND AD_CLIENT_ID IN ("
                 + vars.getUserClient() + ")";
+
+            if (notAccessibleTab) {
+              // Only used to know whether there are records the user cannot access
+              if (!nonAccessible && "Y".equals(UsedByLinkData.existsLinks(this, data[i].tablename,
+                  data[i].columnname, keyId, strWhereClause))) {
+                nonAccessible = true;
+              }
+              continue;
+            }
+
             int total = Integer
                 .valueOf(UsedByLinkData.countLinks(this, data[i].tablename, data[i].columnname,
                     keyId, strWhereClause))
@@ -426,9 +447,7 @@ public class UsedByLink extends HttpSecureAppServlet {
 
             data[i].total = Integer.toString(total);
 
-            if (data[i].accessible.equals("N") && total > 0) {
-              nonAccessible = true;
-            } else if (total > 0 && !existsInVector(data[i], vecTotal)) {
+            if (total > 0 && !existsInVector(data[i], vecTotal)) {
               vecTotal.addElement(data[i]);
             }
           } catch (Exception ignore) {
@@ -707,22 +726,16 @@ public class UsedByLink extends HttpSecureAppServlet {
    * Obtains a list of all tables that link to the tableId
    * 
    */
-  private List<LinkedTable> getLinkedTables(String tableId) {
+  List<LinkedTable> getLinkedTables(String tableId) {
     OBContext.setAdminMode();
     try {
-      Table table = OBDal.getInstance().get(Table.class, tableId), linkedTableObject = null;
-      String tableName = table.getDBTableName(), dataOriginType = null, linkedTableId = null;
+      Table table = OBDal.getInstance().get(Table.class, tableId);
+      String tableName = table.getDBTableName();
 
       final List<LinkedTable> linkedTables = new ArrayList<LinkedTable>();
       for (Entity entity : ModelProvider.getInstance().getModel()) {
-        if (entity.isVirtualEntity()) {
-          continue;
-        }
-        linkedTableId = entity.getTableId();
-        linkedTableObject = OBDal.getInstance().get(Table.class, linkedTableId);
-        dataOriginType = linkedTableObject.getDataOriginType();
-        if (!"TABLE".equalsIgnoreCase(dataOriginType)) {
-          // Datasource tables are skipped
+        if (entity.isVirtualEntity() || entity.isDataSourceBased() || entity.isHQLBased()) {
+          // Virtual, datasource and HQL based tables are skipped
           continue;
         }
         for (Property property : entity.getProperties()) {
@@ -744,8 +757,12 @@ public class UsedByLink extends HttpSecureAppServlet {
     }
   }
 
-  private static class LinkedTable {
+  static class LinkedTable {
     private String columnId;
+
+    String getColumnId() {
+      return columnId;
+    }
 
     public void setColumnId(String columnId) {
       this.columnId = columnId;
