@@ -386,8 +386,10 @@ public class UsedByLink extends HttpSecureAppServlet {
         final Vector<UsedByLinkData> vecTotal = new Vector<UsedByLinkData>();
         final String tabTableName = getTabTableNameOrNull(tableId);
         for (int i = 0; tabTableName != null && i < data.length; i++) {
-          nonAccessible = processReferencingTab(vars, strWindow, keyColumn, keyId, tabTableName,
-              data[i], vecTotal, nonAccessible);
+          final String tabWhere = buildTabWhereClause(vars, strWindow, keyColumn, tabTableName,
+              data[i], nonAccessible);
+          nonAccessible = processReferencingTab(vars, keyId, data[i], tabWhere, vecTotal,
+              nonAccessible);
         }
         data = new UsedByLinkData[vecTotal.size()];
         vecTotal.copyInto(data);
@@ -424,25 +426,23 @@ public class UsedByLink extends HttpSecureAppServlet {
   }
 
   /**
-   * Computes the linked items of a referencing tab, adding it to vecTotal if it has accessible
-   * records. Returns the updated value of the nonAccessible flag.
+   * Builds the where clause used to look for the records of a referencing tab. Returns null if the
+   * tab has to be skipped: it has no window reference, it is not accessible while there are already
+   * non accessible records, or its clause could not be built (a warning is logged).
    */
-  private boolean processReferencingTab(VariablesSecureApp vars, String strWindow,
-      String keyColumn, String keyId, String tabTableName, UsedByLinkData tab,
-      Vector<UsedByLinkData> vecTotal, boolean previousNonAccessible) {
-    boolean nonAccessible = previousNonAccessible;
+  private String buildTabWhereClause(VariablesSecureApp vars, String strWindow, String keyColumn,
+      String tabTableName, UsedByLinkData tab, boolean nonAccessible) {
     if (log4j.isDebugEnabled()) {
       log4j.debug("***Referenced tab: " + tab.adTabId);
     }
-    final boolean notAccessibleTab = "N".equals(tab.accessible);
-    if (notAccessibleTab && nonAccessible) {
+    if ("N".equals(tab.accessible) && nonAccessible) {
       // result cannot change anymore
-      return nonAccessible;
+      return null;
     }
     try {
       final UsedByLinkData[] dataRef = UsedByLinkData.windowRef(this, tab.adTabId);
       if (dataRef == null || dataRef.length == 0) {
-        return nonAccessible;
+        return null;
       }
       String strWhereClause = getWhereClause(vars, strWindow, dataRef[0].whereclause);
       if (log4j.isDebugEnabled()) {
@@ -453,16 +453,35 @@ public class UsedByLink extends HttpSecureAppServlet {
       if (log4j.isDebugEnabled()) {
         log4j.debug("***   Referenced where clause (2): " + strWhereClause);
       }
+      return strWhereClause;
+    } catch (Exception ignore) {
+      log4j.warn("Coulnd't get linked items for " + tab.tablename + "." + tab.columnname, ignore);
+      return null;
+    }
+  }
+
+  /**
+   * Computes the linked items of a referencing tab, adding it to vecTotal if it has accessible
+   * records. Returns the updated value of the nonAccessible flag. Does nothing if the where clause
+   * is null.
+   */
+  private boolean processReferencingTab(VariablesSecureApp vars, String keyId, UsedByLinkData tab,
+      String whereClause, Vector<UsedByLinkData> vecTotal, boolean previousNonAccessible) {
+    boolean nonAccessible = previousNonAccessible;
+    if (whereClause == null) {
+      return nonAccessible;
+    }
+    try {
       if (!nonAccessible) {
-        final String strNonAccessibleWhere = strWhereClause + " AND AD_ORG_ID NOT IN ("
+        final String strNonAccessibleWhere = whereClause + " AND AD_ORG_ID NOT IN ("
             + vars.getUserOrg() + ")";
         nonAccessible = "Y".equals(UsedByLinkData.existsLinks(this, tab.tablename,
             tab.columnname, keyId, strNonAccessibleWhere));
       }
-      strWhereClause += " AND AD_ORG_ID IN (" + vars.getUserOrg() + ") AND AD_CLIENT_ID IN ("
-          + vars.getUserClient() + ")";
+      final String strWhereClause = whereClause + " AND AD_ORG_ID IN (" + vars.getUserOrg()
+          + ") AND AD_CLIENT_ID IN (" + vars.getUserClient() + ")";
 
-      if (notAccessibleTab) {
+      if ("N".equals(tab.accessible)) {
         // Only used to know whether there are records the user cannot access
         return nonAccessible || "Y".equals(UsedByLinkData.existsLinks(this, tab.tablename,
             tab.columnname, keyId, strWhereClause));

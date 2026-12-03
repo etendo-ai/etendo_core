@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import javax.servlet.ServletException;
+
 import org.hibernate.engine.spi.EntityKey;
 import org.hibernate.stat.SessionStatistics;
 import org.junit.Test;
@@ -121,7 +123,7 @@ public class UsedByLinkTest extends OBBaseTest {
   }
 
   private void assertConsistent(ConnectionProvider cp, String keyId, String where,
-      boolean expected) throws Exception {
+      boolean expected) throws ServletException {
     String count = UsedByLinkData.countLinks(cp, "C_ORDER", "C_BPARTNER_ID", keyId, where);
     String exists = UsedByLinkData.existsLinks(cp, "C_ORDER", "C_BPARTNER_ID", keyId, where);
     assertEquals("count>0 for " + where, expected, Integer.parseInt(count) > 0);
