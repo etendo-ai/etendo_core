@@ -384,77 +384,10 @@ public class UsedByLink extends HttpSecureAppServlet {
 
       if (data != null && data.length > 0) {
         final Vector<UsedByLinkData> vecTotal = new Vector<UsedByLinkData>();
-        String tabTableName = null;
-        boolean tabTableNameFailed = false;
-        try {
-          tabTableName = UsedByLinkData.getTabTableName(this, tableId);
-        } catch (Exception e) {
-          // same outcome as before: nothing could be computed for any tab
-          tabTableNameFailed = true;
-          log4j.warn("Couldn't get table name for table " + tableId, e);
-        }
-        for (int i = 0; i < data.length && !tabTableNameFailed; i++) {
-          if (log4j.isDebugEnabled()) {
-            log4j.debug("***Referenced tab: " + data[i].adTabId);
-          }
-          final boolean notAccessibleTab = "N".equals(data[i].accessible);
-          if (notAccessibleTab && nonAccessible) {
-            // result cannot change anymore
-            continue;
-          }
-          try {
-            final UsedByLinkData[] dataRef = UsedByLinkData.windowRef(this, data[i].adTabId);
-            if (dataRef == null || dataRef.length == 0) {
-              continue;
-            }
-            String strWhereClause = getWhereClause(vars, strWindow, dataRef[0].whereclause);
-            if (log4j.isDebugEnabled()) {
-              log4j.debug("***   Referenced where clause (1): " + strWhereClause);
-            }
-            strWhereClause += getAditionalWhereClause(vars, strWindow, data[i].adTabId,
-                data[i].tablename, keyColumn, data[i].columnname, tabTableName);
-            if (log4j.isDebugEnabled()) {
-              log4j.debug("***   Referenced where clause (2): " + strWhereClause);
-            }
-            if (!nonAccessible) {
-              final String strNonAccessibleWhere = strWhereClause + " AND AD_ORG_ID NOT IN ("
-                  + vars.getUserOrg() + ")";
-              if ("Y".equals(UsedByLinkData.existsLinks(this, data[i].tablename,
-                  data[i].columnname, keyId, strNonAccessibleWhere))) {
-                nonAccessible = true;
-              }
-            }
-            strWhereClause += " AND AD_ORG_ID IN (" + vars.getUserOrg() + ") AND AD_CLIENT_ID IN ("
-                + vars.getUserClient() + ")";
-
-            if (notAccessibleTab) {
-              // Only used to know whether there are records the user cannot access
-              if (!nonAccessible && "Y".equals(UsedByLinkData.existsLinks(this, data[i].tablename,
-                  data[i].columnname, keyId, strWhereClause))) {
-                nonAccessible = true;
-              }
-              continue;
-            }
-
-            int total = Integer
-                .valueOf(UsedByLinkData.countLinks(this, data[i].tablename, data[i].columnname,
-                    keyId, strWhereClause))
-                .intValue();
-
-            if (log4j.isDebugEnabled()) {
-              log4j.debug("***   Count: " + total);
-            }
-
-            data[i].total = Integer.toString(total);
-
-            if (total > 0 && !existsInVector(data[i], vecTotal)) {
-              vecTotal.addElement(data[i]);
-            }
-          } catch (Exception ignore) {
-            log4j.warn(
-                "Coulnd't get linked items for " + data[i].tablename + "." + data[i].columnname,
-                ignore);
-          }
+        final String tabTableName = getTabTableNameOrNull(tableId);
+        for (int i = 0; tabTableName != null && i < data.length; i++) {
+          nonAccessible = processReferencingTab(vars, strWindow, keyColumn, keyId, tabTableName,
+              data[i], vecTotal, nonAccessible);
         }
         data = new UsedByLinkData[vecTotal.size()];
         vecTotal.copyInto(data);
@@ -476,6 +409,78 @@ public class UsedByLink extends HttpSecureAppServlet {
       myMessage.setTitle(Utility.messageBD(this, "Info", vars.getLanguage()));
       return new SearchResult(data, myMessage);
     }
+  }
+
+  /**
+   * Returns the name of the table, or null (after logging a warning) if it could not be obtained.
+   */
+  private String getTabTableNameOrNull(String tableId) {
+    try {
+      return UsedByLinkData.getTabTableName(this, tableId);
+    } catch (ServletException e) {
+      log4j.warn("Couldn't get table name for table " + tableId, e);
+      return null;
+    }
+  }
+
+  /**
+   * Computes the linked items of a referencing tab, adding it to vecTotal if it has accessible
+   * records. Returns the updated value of the nonAccessible flag.
+   */
+  private boolean processReferencingTab(VariablesSecureApp vars, String strWindow,
+      String keyColumn, String keyId, String tabTableName, UsedByLinkData tab,
+      Vector<UsedByLinkData> vecTotal, boolean previousNonAccessible) {
+    boolean nonAccessible = previousNonAccessible;
+    if (log4j.isDebugEnabled()) {
+      log4j.debug("***Referenced tab: " + tab.adTabId);
+    }
+    final boolean notAccessibleTab = "N".equals(tab.accessible);
+    if (notAccessibleTab && nonAccessible) {
+      // result cannot change anymore
+      return nonAccessible;
+    }
+    try {
+      final UsedByLinkData[] dataRef = UsedByLinkData.windowRef(this, tab.adTabId);
+      if (dataRef == null || dataRef.length == 0) {
+        return nonAccessible;
+      }
+      String strWhereClause = getWhereClause(vars, strWindow, dataRef[0].whereclause);
+      if (log4j.isDebugEnabled()) {
+        log4j.debug("***   Referenced where clause (1): " + strWhereClause);
+      }
+      strWhereClause += getAditionalWhereClause(vars, strWindow, tab.adTabId, tab.tablename,
+          keyColumn, tab.columnname, tabTableName);
+      if (log4j.isDebugEnabled()) {
+        log4j.debug("***   Referenced where clause (2): " + strWhereClause);
+      }
+      if (!nonAccessible) {
+        final String strNonAccessibleWhere = strWhereClause + " AND AD_ORG_ID NOT IN ("
+            + vars.getUserOrg() + ")";
+        nonAccessible = "Y".equals(UsedByLinkData.existsLinks(this, tab.tablename,
+            tab.columnname, keyId, strNonAccessibleWhere));
+      }
+      strWhereClause += " AND AD_ORG_ID IN (" + vars.getUserOrg() + ") AND AD_CLIENT_ID IN ("
+          + vars.getUserClient() + ")";
+
+      if (notAccessibleTab) {
+        // Only used to know whether there are records the user cannot access
+        return nonAccessible || "Y".equals(UsedByLinkData.existsLinks(this, tab.tablename,
+            tab.columnname, keyId, strWhereClause));
+      }
+
+      final int total = Integer.parseInt(
+          UsedByLinkData.countLinks(this, tab.tablename, tab.columnname, keyId, strWhereClause));
+      if (log4j.isDebugEnabled()) {
+        log4j.debug("***   Count: " + total);
+      }
+      tab.total = Integer.toString(total);
+      if (total > 0 && !existsInVector(tab, vecTotal)) {
+        vecTotal.addElement(tab);
+      }
+    } catch (Exception ignore) {
+      log4j.warn("Coulnd't get linked items for " + tab.tablename + "." + tab.columnname, ignore);
+    }
+    return nonAccessible;
   }
 
   private boolean existsInVector(UsedByLinkData elem, Vector<UsedByLinkData> vec) {
@@ -723,8 +728,8 @@ public class UsedByLink extends HttpSecureAppServlet {
   }
 
   /**
-   * Obtains a list of all tables that link to the tableId
-   * 
+   * Obtains a list of all tables that link to the tableId. Package-private only so that it can be
+   * used from tests.
    */
   List<LinkedTable> getLinkedTables(String tableId) {
     OBContext.setAdminMode();
@@ -760,6 +765,7 @@ public class UsedByLink extends HttpSecureAppServlet {
   static class LinkedTable {
     private String columnId;
 
+    /** Visible for testing. */
     String getColumnId() {
       return columnId;
     }

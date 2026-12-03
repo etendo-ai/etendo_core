@@ -1,7 +1,24 @@
+/*
+ *************************************************************************
+ * The contents of this file are subject to the Etendo License
+ * (the "License"), you may not use this file except in compliance with
+ * the License.
+ * You may obtain a copy of the License at
+ * https://github.com/etendosoftware/etendo_core/blob/main/legal/Etendo_license.txt
+ * Software distributed under the License is distributed on an
+ * "AS IS" basis, WITHOUT WARRANTY OF ANY KIND, either express or
+ * implied. See the License for the specific language governing rights
+ * and limitations under the License.
+ * All portions are Copyright (C) 2021-2026 FUTIT SERVICES, S.L
+ * All Rights Reserved.
+ * Contributor(s): Futit Services S.L.
+ *************************************************************************
+ */
 package org.openbravo.erpCommon.utility;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,11 +31,12 @@ import org.openbravo.base.model.Entity;
 import org.openbravo.base.model.ModelProvider;
 import org.openbravo.base.model.Property;
 import org.openbravo.dal.core.OBContext;
-import org.openbravo.dal.service.OBDal;
 import org.openbravo.dal.core.SessionHandler;
+import org.openbravo.dal.service.OBDal;
 import org.openbravo.database.ConnectionProvider;
-import org.openbravo.service.db.DalConnectionProvider;
 import org.openbravo.model.ad.datamodel.Table;
+import org.openbravo.model.common.order.Order;
+import org.openbravo.service.db.DalConnectionProvider;
 import org.openbravo.test.base.OBBaseTest;
 
 /**
@@ -93,7 +111,7 @@ public class UsedByLinkTest extends OBBaseTest {
   @Test
   public void existsLinksMatchesCountLinks() throws Exception {
     ConnectionProvider cp = new DalConnectionProvider(false);
-    String bpId = firstBusinessPartnerWithOrder(cp);
+    String bpId = firstBusinessPartnerWithOrder();
 
     assertConsistent(cp, bpId, "", true);
     assertConsistent(cp, "-1", "", false);
@@ -110,14 +128,15 @@ public class UsedByLinkTest extends OBBaseTest {
     assertEquals("exists for " + where, expected ? "Y" : "N", exists);
   }
 
-  private String firstBusinessPartnerWithOrder(ConnectionProvider cp) throws Exception {
+  private String firstBusinessPartnerWithOrder() {
     OBContext.setAdminMode(true);
     try {
-      Object id = OBDal.getInstance()
-          .getSession()
-          .createNativeQuery("select c_bpartner_id from c_order where c_bpartner_id is not null limit 1")
+      Order order = (Order) OBDal.getInstance()
+          .createCriteria(Order.class)
+          .setMaxResults(1)
           .uniqueResult();
-      return id == null ? "-1" : id.toString();
+      assumeTrue("No sales/purchase order available in the test database", order != null);
+      return order.getBusinessPartner().getId();
     } finally {
       OBContext.restorePreviousMode();
     }
