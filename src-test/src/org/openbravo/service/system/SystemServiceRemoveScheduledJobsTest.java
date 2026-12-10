@@ -3,12 +3,14 @@ package org.openbravo.service.system;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.List;
 
 import org.junit.Test;
+import org.openbravo.scheduling.OBScheduler;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
@@ -17,7 +19,7 @@ import org.quartz.SchedulerException;
 public class SystemServiceRemoveScheduledJobsTest {
 
   private static JobKey key(String id) {
-    return JobKey.jobKey(id, "OB_QUARTZ_GROUP");
+    return JobKey.jobKey(id, OBScheduler.OB_GROUP);
   }
 
   @Test
@@ -43,6 +45,10 @@ public class SystemServiceRemoveScheduledJobsTest {
 
   @Test
   public void doesNothingWithoutScheduler() {
-    SystemService.removeScheduledJobs(null, Collections.singletonList("A"));
+    List<String> requestIds = mock(List.class);
+
+    SystemService.removeScheduledJobs(null, requestIds);
+
+    verifyNoInteractions(requestIds);
   }
 }

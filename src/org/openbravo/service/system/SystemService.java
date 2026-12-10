@@ -265,9 +265,8 @@ public class SystemService implements OBSingleton {
       OBDal.getInstance().getConnection().commit();
       clientId = client.getId();
 
-      // Remove the Quartz jobs of the client's process requests while the rows still exist, so
-      // their triggers do not keep firing once the client is deleted
-      removeScheduledJobs(getScheduler(), getProcessRequestIds(con, clientId));
+      // Read the client's process requests while the rows still exist
+      final List<String> requestIds = getProcessRequestIds(con, clientId);
 
       List<String> sqlCommands = new ArrayList<String>();
 
@@ -319,14 +318,18 @@ public class SystemService implements OBSingleton {
   }
 
   private List<String> getProcessRequestIds(Connection con, String clientId) throws SQLException {
-    final List<String> ids = new ArrayList<String>();
     try (PreparedStatement ps = con
         .prepareStatement("select ad_process_request_id from ad_process_request where ad_client_id=?")) {
       ps.setString(1, clientId);
-      try (ResultSet rs = ps.executeQuery()) {
-        while (rs.next()) {
-          ids.add(rs.getString(1));
-        }
+      return readIds(ps);
+    }
+  }
+
+  private List<String> readIds(PreparedStatement ps) throws SQLException {
+    final List<String> ids = new ArrayList<String>();
+    try (ResultSet rs = ps.executeQuery()) {
+      while (rs.next()) {
+        ids.add(rs.getString(1));
       }
     }
     return ids;

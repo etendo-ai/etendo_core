@@ -245,9 +245,10 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
 
   @Override
   public boolean vetoJobExecution(Trigger trigger, JobExecutionContext jec) {
-    if (vetoOrphanedTrigger(trigger, jec)) {
-      return true;
-    }
+    return vetoOrphanedTrigger(trigger, jec) || vetoConcurrentExecution(trigger, jec);
+  }
+
+  private boolean vetoConcurrentExecution(Trigger trigger, JobExecutionContext jec) {
     JobDataMap jobData = trigger.getJobDataMap();
     Boolean preventConcurrentExecutions = (Boolean) jobData
         .get(Process.PREVENT_CONCURRENT_EXECUTIONS);
@@ -323,29 +324,39 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
    */
   private boolean vetoOrphanedTrigger(Trigger trigger, JobExecutionContext jec) {
     try {
+      final JobKey jobKey = trigger.getJobKey();
+      if (!OBScheduler.OB_GROUP.equals(jobKey.getGroup())
+          || !trigger.getJobDataMap().containsKey(ProcessBundle.KEY)) {
+        // not the job of a process request
+        return false;
+      }
       if (jec.getPreviousFireTime() == null) {
         // First fire: a missing row can be a request that is not committed yet (for example, one
         // scheduled by com.smf.jobs inside an open transaction), so it is never removed here.
         // follow-up: Schedule com.smf.jobs process requests only after commit
         return false;
       }
-      final String requestId = trigger.getKey().getName();
-      if (processRequestExists(requestId)) {
+      if (processRequestExists(jobKey.getName())) {
         return false;
       }
       log.warn("Orphaned trigger removed: process request {} ({}) does not exist anymore",
-          requestId, trigger.getJobDataMap().get(Process.PROCESS_NAME));
-      try {
-        jec.getScheduler().deleteJob(trigger.getJobKey());
-      } finally {
-        // return connection to pool and remove it from current thread
-        SessionInfo.init();
-      }
+          jobKey.getName(), trigger.getJobDataMap().get(Process.PROCESS_NAME));
+      removeOrphanedJob(jec, jobKey);
       return true;
     } catch (Exception e) {
       log.error("Error checking whether the process request of trigger " + trigger.getKey()
           + " exists", e);
       return false;
+    }
+  }
+
+  private void removeOrphanedJob(JobExecutionContext jec, JobKey jobKey)
+      throws SchedulerException {
+    try {
+      jec.getScheduler().deleteJob(jobKey);
+    } finally {
+      // return connection to pool and remove it from current thread
+      SessionInfo.init();
     }
   }
 

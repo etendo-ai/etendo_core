@@ -5,16 +5,16 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 
 import javax.servlet.ServletException;
@@ -156,11 +156,13 @@ public class ProcessMonitorTest {
     assertEquals("00:00:00.005", ProcessMonitor.getDuration(5));
   }
 
-  private static final JobKey JOB_KEY = JobKey.jobKey("REQ1", "OB_QUARTZ_GROUP");
-  private static final TriggerKey TRIGGER_KEY = TriggerKey.triggerKey("REQ1", "OB_QUARTZ_GROUP");
+  private static final JobKey JOB_KEY = JobKey.jobKey("REQ1", OBScheduler.OB_GROUP);
+  private static final TriggerKey TRIGGER_KEY = TriggerKey.triggerKey("REQ1", OBScheduler.OB_GROUP);
 
   private void stubOrphanTrigger(Date previousFireTime) {
     when(trigger.getKey()).thenReturn(TRIGGER_KEY);
+    when(trigger.getJobKey()).thenReturn(JOB_KEY);
+    when(jobDataMap.containsKey(ProcessBundle.KEY)).thenReturn(true);
     when(jobExecutionContext.getPreviousFireTime()).thenReturn(previousFireTime);
   }
 
@@ -177,7 +179,6 @@ public class ProcessMonitorTest {
   @Test
   public void testVetoJobExecutionVetoesAndRemovesOrphanedTrigger() throws Exception {
     stubOrphanTrigger(new Date());
-    when(trigger.getJobKey()).thenReturn(JOB_KEY);
     when(jobExecutionContext.getScheduler()).thenReturn(scheduler);
     try (MockedStatic<ProcessRequestData> req = mockStatic(ProcessRequestData.class);
         MockedStatic<ProcessRunData> run = mockStatic(ProcessRunData.class);
@@ -195,6 +196,8 @@ public class ProcessMonitorTest {
   /** On the first fire a missing row may be an uncommitted request: never remove it. */
   @Test
   public void testVetoJobExecutionKeepsJobOnFirstFireWhenRequestNotVisible() throws Exception {
+    when(trigger.getJobKey()).thenReturn(JOB_KEY);
+    when(jobDataMap.containsKey(ProcessBundle.KEY)).thenReturn(true);
     when(jobExecutionContext.getPreviousFireTime()).thenReturn(null);
     try (MockedStatic<ProcessRequestData> req = mockStatic(ProcessRequestData.class)) {
       assertFalse(processMonitor.vetoJobExecution(trigger, jobExecutionContext));
@@ -232,7 +235,6 @@ public class ProcessMonitorTest {
   @Test
   public void testVetoJobExecutionDoesNotThrowWhenDeleteJobFails() throws Exception {
     stubOrphanTrigger(new Date());
-    when(trigger.getJobKey()).thenReturn(JOB_KEY);
     when(jobExecutionContext.getScheduler()).thenReturn(scheduler);
     doThrow(new SchedulerException("boom")).when(scheduler).deleteJob(JOB_KEY);
     try (MockedStatic<ProcessRequestData> req = mockStatic(ProcessRequestData.class);
@@ -247,8 +249,8 @@ public class ProcessMonitorTest {
   }
 
   private ProcessBundle misfiredBundle() {
-    ProcessBundle bundle = org.mockito.Mockito.mock(ProcessBundle.class);
-    ProcessContext ctx = org.mockito.Mockito.mock(ProcessContext.class);
+    ProcessBundle bundle = mock(ProcessBundle.class);
+    ProcessContext ctx = mock(ProcessContext.class);
     when(bundle.getContext()).thenReturn(ctx);
     when(bundle.getProcessRequestId()).thenReturn("REQ1");
     return bundle;
