@@ -165,6 +165,7 @@ import org.openbravo.test.stockValuationReport.ReportValuationStockTest;
 import org.openbravo.test.system.CryptoUtilities;
 import org.openbravo.test.system.ErrorTextParserIntegrationTest;
 import org.openbravo.test.system.ErrorTextParserTest;
+import org.openbravo.database.SessionInfoAuditContextTest;
 import org.openbravo.test.system.ImportEntryBuilderTest;
 import org.openbravo.test.system.ImportEntrySizeTest;
 import org.openbravo.test.system.Issue29934Test;
@@ -310,6 +311,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
     SystemServiceTest.class, //
     SystemValidatorTest.class, //
     ErrorTextParserTest.class, //
+    SessionInfoAuditContextTest.class, //
     ErrorTextParserIntegrationTest.class, //
     TestInfrastructure.class, //
     Issue29934Test.class, //

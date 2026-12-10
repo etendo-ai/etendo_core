@@ -32,6 +32,7 @@ import org.apache.logging.log4j.Logger;
  * 
  */
 public class SessionInfo {
+  private static final String TRANSACTION_ABORTED_SQLSTATE = "25P02";
   private static final String JDBC_CONNECTION_POOL_CLASS_NAME = "org.openbravo.apachejdbcconnectionpool.JdbcExternalConnectionPool";
 
   private static final Logger log4j = LogManager.getLogger();
@@ -222,6 +223,9 @@ public class SessionInfo {
    *          The connection where the session information will be stored in, note it must be the
    *          same one performing DB modifications so audit trail triggers can retrieve the session
    *          information.
+   *          <p>
+   *          Failures are logged and never propagated. A failure caused by an already aborted
+   *          transaction is logged as a warning.
    */
   public static void saveContextInfoIntoDB(Connection conn) {
     if (!isAuditActive) {
@@ -262,12 +266,33 @@ public class SessionInfo {
         // this method is invoked only once.
         changedInfo.set(false);
       }
+    } catch (SQLException e) {
+      if (TRANSACTION_ABORTED_SQLSTATE.equals(e.getSQLState())) {
+        // follow-up: ReactivatePaymentHandler keeps using the DAL session after a failed flush
+        // follow-up: Identify the statement that aborts the scheduled process transaction before
+        // the audit save
+        // The failing statement is a consequence of a previous error on the same transaction (e.g.
+        // callers that reuse an aborted DAL session), which is reported by whoever caused it.
+        log4j.warn(
+            "Audit info not saved, the transaction was already aborted by a previous error ({})",
+            describeAuditContext());
+        log4j.debug("Audit info not saved", e);
+      } else {
+        log4j.error("Error setting audit info ({}, sqlState={})", describeAuditContext(),
+            e.getSQLState(), e);
+      }
     } catch (Exception e) {
-      log4j.error("Error setting audit info", e);
+      log4j.error("Error setting audit info ({})", describeAuditContext(), e);
     } finally {
       releasePreparedStatement(psCleanUp);
       releasePreparedStatement(psInsert);
     }
+  }
+
+  /** Describes the audit context of the current thread for log messages. Never throws. */
+  private static String describeAuditContext() {
+    return "thread=" + Thread.currentThread().getName() + ", user=" + userId.get()
+        + ", processType=" + processType.get() + ", processId=" + processId.get();
   }
 
   /**
