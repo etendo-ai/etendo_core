@@ -19,6 +19,7 @@ import javax.servlet.ServletContextListener;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.openbravo.dal.core.DalThreadCleaner;
 import org.openbravo.dal.service.OBDal;
 import org.openbravo.scheduling.OBScheduler;
 import org.quartz.Scheduler;
@@ -44,6 +45,15 @@ public class OBSchedulerInitializerListener implements ServletContextListener {
 
   @Override
   public void contextInitialized(ServletContextEvent sce) {
+    try {
+      initializeScheduler(sce);
+    } finally {
+      // runs after the explicit commits done while initializing
+      DalThreadCleaner.getInstance().cleanLifecycleThread();
+    }
+  }
+
+  private void initializeScheduler(ServletContextEvent sce) {
 
     log.info("Quartz Initializer Servlet loaded, initializing " + "Scheduler...");
 
