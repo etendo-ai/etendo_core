@@ -1,3 +1,7 @@
+/*
+ * Copyright (C) 2026 Openbravo SLU
+ * All Rights Reserved.
+ */
 package org.openbravo.erpCommon.utility;
 
 import static org.junit.Assert.assertArrayEquals;

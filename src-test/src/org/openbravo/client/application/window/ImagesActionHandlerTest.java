@@ -1,3 +1,7 @@
+/*
+ * Copyright (C) 2026 Openbravo SLU
+ * All Rights Reserved.
+ */
 package org.openbravo.client.application.window;
 
 import static org.junit.Assert.assertEquals;
@@ -177,5 +181,22 @@ public class ImagesActionHandlerTest {
 
     assertEquals(0, result.length());
     assertTrue(appender.getAllMessages().isEmpty());
+  }
+
+  /** Stored size with null mimetype and null data: the size is returned, nothing is persisted. */
+  @Test
+  public void getSizeWithStoredSizeAndNoDataReturnsSizeWithoutPersisting() throws Exception {
+    when(image.getWidth()).thenReturn(10L);
+    when(image.getHeight()).thenReturn(20L);
+    when(image.getMimetype()).thenReturn(null);
+    when(image.getBindaryData()).thenReturn(null);
+
+    JSONObject result = getSize();
+
+    assertEquals(10L, result.getLong("width"));
+    assertEquals(20L, result.getLong("height"));
+    verify(image, never()).setMimetype(any());
+    verify(obDal, never()).save(any());
+    assertTrue(appender.getMessages(Level.ERROR).isEmpty());
   }
 }
