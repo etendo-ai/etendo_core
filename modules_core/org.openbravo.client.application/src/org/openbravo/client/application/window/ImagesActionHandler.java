@@ -18,6 +18,7 @@
  */
 package org.openbravo.client.application.window;
 
+import java.io.IOException;
 import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
@@ -84,7 +85,14 @@ public class ImagesActionHandler extends BaseActionHandler implements PortalAcce
         Long height;
         if (image != null) {
           if (image.getHeight() == null || image.getWidth() == null) {
-            Long[] size = Utility.computeImageSize(image.getBindaryData());
+            Long[] size;
+            try {
+              size = Utility.computeImageSize(image.getBindaryData());
+            } catch (IOException e) {
+              // follow-up: Persist a size marker for images ImageIO cannot decode
+              log.warn("Cannot compute size of image {}: {}", imageID, e.getMessage());
+              return new JSONObject();
+            }
             width = size[0];
             height = size[1];
             image.setWidth(width);
@@ -95,7 +103,7 @@ public class ImagesActionHandler extends BaseActionHandler implements PortalAcce
             width = image.getWidth();
             height = image.getHeight();
           }
-          if (image.getMimetype() == null) {
+          if (image.getMimetype() == null && image.getBindaryData() != null) {
             image.setMimetype(MimeTypeUtil.getInstance().getMimeTypeName(image.getBindaryData()));
             OBDal.getInstance().save(image);
             OBDal.getInstance().flush();
