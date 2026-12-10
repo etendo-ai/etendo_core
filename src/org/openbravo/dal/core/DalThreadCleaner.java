@@ -18,11 +18,15 @@
  */
 package org.openbravo.dal.core;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 /**
  * Provides cleanup methods for closing the DAL session of the current thread and also cleaning the
  * OBContext
  */
 public class DalThreadCleaner {
+  private static final Logger log = LogManager.getLogger();
 
   private static final DalThreadCleaner INSTANCE = new DalThreadCleaner();
 
@@ -48,6 +52,23 @@ public class DalThreadCleaner {
    */
   public void cleanWithRollback() {
     clean(true);
+  }
+
+  /**
+   * Cleans the DAL state (session and OBContext) left in the current thread by a servlet context
+   * lifecycle callback (contextInitialized/contextDestroyed). The container threads that run these
+   * callbacks outlive the web application, so any ThreadLocal value left in them is reported by the
+   * container as a memory leak when the application is stopped. Open sessions are rolled back; code
+   * that needs its changes persisted must commit them before calling this method. It never throws.
+   */
+  public void cleanLifecycleThread() {
+    try {
+      cleanWithRollback();
+    } catch (Exception e) {
+      log.warn("Error cleaning the DAL state of a lifecycle thread", e);
+    } finally {
+      OBContext.clearAdminModeStack();
+    }
   }
 
   private void clean(boolean errorOccured) {
