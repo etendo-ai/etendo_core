@@ -225,6 +225,14 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
       ProcessBundle bundle = ProcessBundle.mapToObject((Map<String, Object>) trigger.getJobDataMap().get(ProcessBundle.KEY));
       ProcessContext ctx = bundle.getContext();
 
+      if (isOrphanedRequest(bundle.getProcessRequestId())) {
+        log.debug("Misfired trigger of process request {} whose request does not exist, "
+            + "skipping the misfire run record", bundle.getProcessRequestId());
+        // release the connection bound to this thread by the existence lookup
+        SessionInfo.init();
+        return;
+      }
+
       ProcessRunData.insert(getConnection(), ctx.getOrganization(), ctx.getClient(), ctx.getUser(),
           ctx.getUser(), executionId, Process.MISFIRED, null, null, bundle.getProcessRequestId(),
           null);
@@ -237,6 +245,9 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
 
   @Override
   public boolean vetoJobExecution(Trigger trigger, JobExecutionContext jec) {
+    if (vetoOrphanedTrigger(trigger, jec)) {
+      return true;
+    }
     JobDataMap jobData = trigger.getJobDataMap();
     Boolean preventConcurrentExecutions = (Boolean) jobData
         .get(Process.PREVENT_CONCURRENT_EXECUTIONS);
@@ -302,6 +313,54 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
       return false;
     }
 
+  }
+
+  /**
+   * Removes from Quartz the job of a trigger whose process request no longer exists, so it does not
+   * keep firing and failing to register its process run.
+   *
+   * @return true if the trigger is orphaned and its execution must be vetoed
+   */
+  private boolean vetoOrphanedTrigger(Trigger trigger, JobExecutionContext jec) {
+    try {
+      if (jec.getPreviousFireTime() == null) {
+        // First fire: a missing row can be a request that is not committed yet (for example, one
+        // scheduled by com.smf.jobs inside an open transaction), so it is never removed here.
+        // follow-up: Schedule com.smf.jobs process requests only after commit
+        return false;
+      }
+      final String requestId = trigger.getKey().getName();
+      if (processRequestExists(requestId)) {
+        return false;
+      }
+      log.warn("Orphaned trigger removed: process request {} ({}) does not exist anymore",
+          requestId, trigger.getJobDataMap().get(Process.PROCESS_NAME));
+      try {
+        jec.getScheduler().deleteJob(trigger.getJobKey());
+      } finally {
+        // return connection to pool and remove it from current thread
+        SessionInfo.init();
+      }
+      return true;
+    } catch (Exception e) {
+      log.error("Error checking whether the process request of trigger " + trigger.getKey()
+          + " exists", e);
+      return false;
+    }
+  }
+
+  private boolean processRequestExists(String requestId) throws ServletException {
+    return ProcessRequestData.select(getConnection(), requestId).id != null;
+  }
+
+  /** Returns true only if the lookup succeeds and the request does not exist. */
+  private boolean isOrphanedRequest(String requestId) {
+    try {
+      return !processRequestExists(requestId);
+    } catch (Exception e) {
+      log.debug("Could not check whether process request {} exists", requestId, e);
+      return false;
+    }
   }
 
   @Override

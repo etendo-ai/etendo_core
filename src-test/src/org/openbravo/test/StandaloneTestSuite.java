@@ -172,6 +172,7 @@ import org.openbravo.test.system.JSONSerialization;
 import org.openbravo.test.system.OBPropertiesProviderTest;
 import org.openbravo.test.system.Sessions;
 import org.openbravo.test.system.SystemInfoHostTest;
+import org.openbravo.service.system.SystemServiceRemoveScheduledJobsTest;
 import org.openbravo.test.system.SystemServiceTest;
 import org.openbravo.test.system.SystemValidatorTest;
 import org.openbravo.test.system.TestInfrastructure;
@@ -464,6 +465,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
     GroupInfoTest.class, //
     JobDetailProviderTest.class, //
     ProcessMonitorTest.class, //
+    SystemServiceRemoveScheduledJobsTest.class, //
     OBSchedulerTest.class, //
 
     // ReportTaxPaymentJR

@@ -24,6 +24,8 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -55,6 +57,8 @@ import org.openbravo.model.ad.system.Client;
 import org.openbravo.model.common.enterprise.Organization;
 import org.openbravo.scheduling.OBScheduler;
 import org.openbravo.service.system.SystemValidationResult.SystemValidationType;
+import org.quartz.JobKey;
+import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 
 /**
@@ -261,6 +265,10 @@ public class SystemService implements OBSingleton {
       OBDal.getInstance().getConnection().commit();
       clientId = client.getId();
 
+      // Remove the Quartz jobs of the client's process requests while the rows still exist, so
+      // their triggers do not keep firing once the client is deleted
+      removeScheduledJobs(getScheduler(), getProcessRequestIds(con, clientId));
+
       List<String> sqlCommands = new ArrayList<String>();
 
       List<Entity> entities = ModelProvider.getInstance().getModel();
@@ -303,6 +311,41 @@ public class SystemService implements OBSingleton {
           + (System.currentTimeMillis() - t1) + " miliseconds");
       OBContext.restorePreviousMode();
       restartScheduler();
+    }
+  }
+
+  private Scheduler getScheduler() {
+    return OBScheduler.getInstance() == null ? null : OBScheduler.getInstance().getScheduler();
+  }
+
+  private List<String> getProcessRequestIds(Connection con, String clientId) throws SQLException {
+    final List<String> ids = new ArrayList<String>();
+    try (PreparedStatement ps = con
+        .prepareStatement("select ad_process_request_id from ad_process_request where ad_client_id=?")) {
+      ps.setString(1, clientId);
+      try (ResultSet rs = ps.executeQuery()) {
+        while (rs.next()) {
+          ids.add(rs.getString(1));
+        }
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * Deletes from Quartz the job (and its triggers) of each given process request. Failures are
+   * logged and do not stop the removal of the remaining jobs.
+   */
+  static void removeScheduledJobs(Scheduler scheduler, List<String> requestIds) {
+    if (scheduler == null) {
+      return;
+    }
+    for (String requestId : requestIds) {
+      try {
+        scheduler.deleteJob(JobKey.jobKey(requestId, OBScheduler.OB_GROUP));
+      } catch (SchedulerException e) {
+        log4j.error("Could not remove the scheduled job of process request " + requestId, e);
+      }
     }
   }
 
