@@ -41,6 +41,7 @@ import org.openbravo.client.kernel.CSSMinifier;
 import org.openbravo.client.kernel.KernelUtilsIntegrationTest;
 import org.openbravo.client.application.report.ReportingUtilsIntegrationTest;
 import org.openbravo.service.json.DefaultJsonDataServiceIntegrationTest;
+import org.openbravo.service.system.SystemServiceRemoveScheduledJobsTest;
 import org.openbravo.erpCommon.utility.DimensionDisplayUtilityIntegrationTest;
 import org.openbravo.erpCommon.utility.OBCurrencyUtilsIntegrationTest;
 import org.openbravo.email.ResolvedSmtpConfigTest;
@@ -464,6 +465,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
     GroupInfoTest.class, //
     JobDetailProviderTest.class, //
     ProcessMonitorTest.class, //
+    SystemServiceRemoveScheduledJobsTest.class, //
     OBSchedulerTest.class, //
 
     // ReportTaxPaymentJR
