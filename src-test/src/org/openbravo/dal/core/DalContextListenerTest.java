@@ -21,7 +21,6 @@ package org.openbravo.dal.core;
 
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 
 import javax.servlet.ServletContextEvent;
 

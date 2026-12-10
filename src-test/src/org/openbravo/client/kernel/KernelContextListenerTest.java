@@ -41,7 +41,10 @@ public class KernelContextListenerTest {
     OBContext.clearAdminModeStack();
   }
 
-  /** Initializers set an OBContext and admin mode in the container thread, which must be clean afterwards. */
+  /**
+   * Initializers set an OBContext and admin mode in the container thread, which must be clean
+   * afterwards.
+   */
   @Test
   public void contextInitializedCleansThread() {
     KernelInitializer initializer = Mockito.mock(KernelInitializer.class);
