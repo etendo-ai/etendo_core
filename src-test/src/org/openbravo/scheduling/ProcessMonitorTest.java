@@ -22,19 +22,19 @@ import javax.servlet.ServletException;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.mockito.MockedStatic;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openbravo.database.SessionInfo;
 import org.quartz.JobDataMap;
-import org.quartz.JobKey;
-import org.quartz.TriggerKey;
 import org.quartz.JobExecutionContext;
+import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerContext;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
+import org.quartz.TriggerKey;
 
 /**
  * Test class for ProcessMonitor functionality.
@@ -75,6 +75,7 @@ public class ProcessMonitorTest {
 
     // Common trigger setup
     when(trigger.getJobDataMap()).thenReturn(jobDataMap);
+    when(trigger.getJobKey()).thenReturn(JOB_KEY);
   }
 
   /**
@@ -161,7 +162,6 @@ public class ProcessMonitorTest {
 
   private void stubOrphanTrigger(Date previousFireTime) {
     when(trigger.getKey()).thenReturn(TRIGGER_KEY);
-    when(trigger.getJobKey()).thenReturn(JOB_KEY);
     when(jobDataMap.containsKey(ProcessBundle.KEY)).thenReturn(true);
     when(jobExecutionContext.getPreviousFireTime()).thenReturn(previousFireTime);
   }
@@ -196,7 +196,6 @@ public class ProcessMonitorTest {
   /** On the first fire a missing row may be an uncommitted request: never remove it. */
   @Test
   public void testVetoJobExecutionKeepsJobOnFirstFireWhenRequestNotVisible() throws Exception {
-    when(trigger.getJobKey()).thenReturn(JOB_KEY);
     when(jobDataMap.containsKey(ProcessBundle.KEY)).thenReturn(true);
     when(jobExecutionContext.getPreviousFireTime()).thenReturn(null);
     try (MockedStatic<ProcessRequestData> req = mockStatic(ProcessRequestData.class)) {

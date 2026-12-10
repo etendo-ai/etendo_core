@@ -293,6 +293,10 @@ public class SystemService implements OBSingleton {
       }
 
       con.commit();
+
+      // Remove the Quartz jobs only once the delete is committed, so a rollback does not leave
+      // scheduled requests without a trigger. The scheduler is in standby until restartScheduler.
+      removeScheduledJobs(getScheduler(), requestIds);
     } catch (Exception e) {
       log4j.error("Exception when deleting the client " + clientId, e);
       OBDal.getInstance().rollbackAndClose();
