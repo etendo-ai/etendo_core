@@ -91,6 +91,6 @@ public class DalThreadCleanerTest {
           .thenThrow(new IllegalStateException("forced failure"));
       DalThreadCleaner.getInstance().cleanLifecycleThread();
     }
-    assertNull(OBContext.getOBContext());
+    assertThreadClean();
   }
 }
