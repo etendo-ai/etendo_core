@@ -18,6 +18,7 @@
  */
 package org.openbravo.client.application.window;
 
+import java.io.IOException;
 import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
@@ -76,44 +77,68 @@ public class ImagesActionHandler extends BaseActionHandler implements PortalAcce
       parentObject.set(propertyName, null);
       return new JSONObject();
     } else if (parameters.get("command").equals("GETSIZE")) {
-      try {
-        OBContext.setAdminMode(true);
-        String imageID = (String) parameters.get("inpimageId");
-        Image image = OBDal.getInstance().get(Image.class, imageID);
-        Long width;
-        Long height;
-        if (image != null) {
-          if (image.getHeight() == null || image.getWidth() == null) {
-            Long[] size = Utility.computeImageSize(image.getBindaryData());
-            width = size[0];
-            height = size[1];
-            image.setWidth(width);
-            image.setHeight(height);
-            OBDal.getInstance().save(image);
-            OBDal.getInstance().flush();
-          } else {
-            width = image.getWidth();
-            height = image.getHeight();
-          }
-          if (image.getMimetype() == null) {
-            image.setMimetype(MimeTypeUtil.getInstance().getMimeTypeName(image.getBindaryData()));
-            OBDal.getInstance().save(image);
-            OBDal.getInstance().flush();
-          }
-          JSONObject obj = new JSONObject();
-          obj.put("width", width);
-          obj.put("height", height);
-          return obj;
-        }
-        return new JSONObject();
-      } catch (Exception e) {
-        log.error("Error while calculating image size", e);
-        return new JSONObject();
-      } finally {
-        OBContext.restorePreviousMode();
-      }
+      return getSize((String) parameters.get("inpimageId"));
     } else {
       return new JSONObject();
+    }
+  }
+
+  private JSONObject getSize(String imageID) {
+    try {
+      OBContext.setAdminMode(true);
+      Image image = OBDal.getInstance().get(Image.class, imageID);
+      if (image == null) {
+        return new JSONObject();
+      }
+      Long[] size = getOrComputeSize(image, imageID);
+      if (size == null) {
+        return new JSONObject();
+      }
+      updateMimeType(image);
+      JSONObject obj = new JSONObject();
+      obj.put("width", size[0]);
+      obj.put("height", size[1]);
+      return obj;
+    } catch (Exception e) {
+      log.error("Error while calculating image size", e);
+      return new JSONObject();
+    } finally {
+      OBContext.restorePreviousMode();
+    }
+  }
+
+  /**
+   * Returns the stored size of the image, computing and saving it if it is not stored yet. Returns
+   * null if the size cannot be computed because the image data is missing or cannot be decoded.
+   */
+  private Long[] getOrComputeSize(Image image, String imageID) {
+    if (image.getHeight() != null && image.getWidth() != null) {
+      return new Long[] { image.getWidth(), image.getHeight() };
+    }
+    Long[] size;
+    try {
+      size = Utility.computeImageSize(image.getBindaryData());
+    } catch (IOException e) {
+      // follow-up: Persist a size marker for images ImageIO cannot decode
+      log.warn("Cannot compute size of image {}: {}", imageID, e.getMessage());
+      return null;
+    }
+    image.setWidth(size[0]);
+    image.setHeight(size[1]);
+    OBDal.getInstance().save(image);
+    OBDal.getInstance().flush();
+    return size;
+  }
+
+  private void updateMimeType(Image image) {
+    if (image.getMimetype() != null) {
+      return;
+    }
+    byte[] data = image.getBindaryData();
+    if (data != null) {
+      image.setMimetype(MimeTypeUtil.getInstance().getMimeTypeName(data));
+      OBDal.getInstance().save(image);
+      OBDal.getInstance().flush();
     }
   }
 }
