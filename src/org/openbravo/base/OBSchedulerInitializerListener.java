@@ -115,7 +115,7 @@ public class OBSchedulerInitializerListener implements ServletContextListener {
       if (startDelayS != null && startDelayS.trim().length() > 0) {
         startDelay = Integer.parseInt(startDelayS);
       }
-    } catch (final Exception e) {
+    } catch (final NumberFormatException e) {
       log.error("Cannot parse value of 'start-delay-seconds' to an integer: " + startDelayS
           + ", defaulting to 5 seconds.", e);
       startDelay = 5;
@@ -179,7 +179,7 @@ public class OBSchedulerInitializerListener implements ServletContextListener {
           OBDal.getInstance().commitAndClose();
         }
       } else {
-        System.out.println("Connection Failed!");
+        log.error("Connection Failed!");
       }
 
     } catch (Exception e) {
