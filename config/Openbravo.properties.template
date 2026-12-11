@@ -163,6 +163,15 @@ isMinorVersion=false
 
 safe.mode=true
 
+#########################################
+# Slow session dynamic resources report #
+#########################################
+
+# Milliseconds from which the generation of the session dynamic resources (the
+# SessionDynamic request of the classic UI) is reported in the log as a WARN with
+# the time spent in each component. Default: 5000
+#session.dynamic.slow.threshold.ms=5000
+
 ################################
 # Strict Template Application  #
 ################################
