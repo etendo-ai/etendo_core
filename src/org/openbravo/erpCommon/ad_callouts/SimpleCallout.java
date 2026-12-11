@@ -162,19 +162,22 @@ public abstract class SimpleCallout extends DelegateConnectionProvider {
      * @param filter
      *          Filter used to validate the input against list of allowed inputs.
      * @return The value of a field named param as an {@code String}. If value is modified
-     *         previously by a parent callout, updated value is returned.
+     *         previously by a parent callout, updated value is returned. A field that a previous
+     *         callout cleared (null value) or a combo left without a selected entry has no
+     *         classic value: in that case an empty String is returned.
      */
     public String getStringParameter(String param, RequestFilter filter) {
       String value = "";
-      try {
-        // if a parent callout modified any value, updated value is returned.
-        if (result.has(param)) {
-          value = result.getJSONObject(param).get(CalloutConstants.CLASSIC_VALUE).toString();
-        } else {
-          value = vars.getStringParameter(param, filter);
+      // if a parent callout modified any value, updated value is returned.
+      if (result.has(param)) {
+        // follow-up: Review NEO callout request building for null and unselected combo values
+        JSONObject field = result.optJSONObject(param);
+        Object classicValue = field == null ? null : field.opt(CalloutConstants.CLASSIC_VALUE);
+        if (classicValue != null && !JSONObject.NULL.equals(classicValue)) {
+          value = classicValue.toString();
         }
-      } catch (JSONException e) {
-        log.error("Error parsing JSON Object.", e);
+      } else {
+        value = vars.getStringParameter(param, filter);
       }
       return value;
     }
@@ -285,6 +288,10 @@ public abstract class SimpleCallout extends DelegateConnectionProvider {
      * Finish the inclusion of values to the combo field.
      */
     public void endSelect() {
+      if (currentElement == null) {
+        log.error("endSelect() called without a previous addSelect() (tab {}).", getTabId());
+        return;
+      }
       try {
         if (isComboWithoutSelectedEntry()) {
           JSONObject notSelectedItem = new JSONObject();
@@ -294,7 +301,8 @@ public abstract class SimpleCallout extends DelegateConnectionProvider {
           result.getJSONObject(currentElement).put(CalloutConstants.ENTRIES, getComboEntries());
         }
       } catch (JSONException e) {
-        log.error("Error parsing JSON Object.", e);
+        log.error("Error parsing JSON Object for combo field {} (tab {}).", currentElement,
+            getTabId(), e);
       }
     }
 
@@ -346,7 +354,7 @@ public abstract class SimpleCallout extends DelegateConnectionProvider {
         columnValue.put(CalloutConstants.CLASSIC_VALUE, resultValue);
         result.put(param, columnValue);
       } catch (JSONException e) {
-        log.error("Error parsing JSON Object.", e);
+        log.error("Error parsing JSON Object for field {} (tab {}).", param, getTabId(), e);
       }
     }
 
