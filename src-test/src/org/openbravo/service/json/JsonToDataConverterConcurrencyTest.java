@@ -34,6 +34,9 @@ public class JsonToDataConverterConcurrencyTest {
   /** The stored value: same second as {@link #UPDATED}, with milliseconds the check ignores. */
   private static final long STORED_MILLIS = 1797322787317L;
 
+  /**
+   * Every thread writes with the token it read; none of those writes may be refused or broken.
+   */
   @Test
   public void concurrentWritesWithAValidTokenAreNeverStale() throws Exception {
     ExecutorService pool = Executors.newFixedThreadPool(THREADS);
@@ -41,9 +44,9 @@ public class JsonToDataConverterConcurrencyTest {
     List<Future<Integer>> results = new ArrayList<>();
     try {
       for (int t = 0; t < THREADS; t++) {
-        BaseOBObject record = traceableRecord();
+        BaseOBObject row = traceableRow();
         JSONObject body = new JSONObject().put("updated", UPDATED);
-        results.add(pool.submit(writer(start, record, body)));
+        results.add(pool.submit(writer(start, row, body)));
       }
       start.countDown();
       int failed = 0;
@@ -56,14 +59,14 @@ public class JsonToDataConverterConcurrencyTest {
     }
   }
 
-  private static Callable<Integer> writer(CountDownLatch start, BaseOBObject record,
+  private static Callable<Integer> writer(CountDownLatch start, BaseOBObject row,
       JSONObject body) {
     return () -> {
       start.await();
       int failed = 0;
       for (int i = 0; i < WRITES_PER_THREAD; i++) {
         try {
-          new JsonToDataConverter().setData(body, record);
+          new JsonToDataConverter().setData(body, row);
         } catch (RuntimeException e) {
           failed++;
         }
@@ -73,12 +76,12 @@ public class JsonToDataConverterConcurrencyTest {
   }
 
   /** A record with no properties of its own, so setData only runs the version check. */
-  private static BaseOBObject traceableRecord() {
+  private static BaseOBObject traceableRow() {
     Entity entity = mock(Entity.class, withSettings().stubOnly());
-    BaseOBObject record = mock(BaseOBObject.class,
+    BaseOBObject row = mock(BaseOBObject.class,
         withSettings().stubOnly().extraInterfaces(Traceable.class));
-    when(record.getEntity()).thenReturn(entity);
-    when(((Traceable) record).getUpdated()).thenReturn(new Timestamp(STORED_MILLIS));
-    return record;
+    when(row.getEntity()).thenReturn(entity);
+    when(((Traceable) row).getUpdated()).thenReturn(new Timestamp(STORED_MILLIS));
+    return row;
   }
 }

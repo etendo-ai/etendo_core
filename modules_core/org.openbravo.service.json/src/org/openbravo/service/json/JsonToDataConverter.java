@@ -22,7 +22,6 @@ package org.openbravo.service.json;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -126,14 +125,8 @@ public class JsonToDataConverter {
   // these can be created as references but need to be also really imported.
   private final Map<String, BaseOBObject> newObjects = new HashMap<String, BaseOBObject>();
 
-  // SimpleDateFormat is not thread-safe: a shared instance corrupts concurrent parses, which
-  // surfaced as false OBJSON_StaleDate conflicts and random parse errors on concurrent writes.
-  private static final ThreadLocal<SimpleDateFormat> xmlDateFormat = ThreadLocal
-      .withInitial(JsonUtils::createDateFormat);
-  private static final ThreadLocal<SimpleDateFormat> xmlDateTimeFormat = ThreadLocal
-      .withInitial(JsonUtils::createDateTimeFormat);
-  private static final ThreadLocal<SimpleDateFormat> jsTimeFormat = ThreadLocal
-      .withInitial(JsonUtils::createJSTimeFormat);
+  // Date formats are created per call: SimpleDateFormat is not thread-safe, and a shared static
+  // instance corrupted concurrent parses (false OBJSON_StaleDate conflicts, random parse errors).
 
   private final List<JsonConversionError> errors = new ArrayList<JsonConversionError>();
 
@@ -172,8 +165,8 @@ public class JsonToDataConverter {
             }
 
             Calendar now = Calendar.getInstance();
-            strValue = xmlDateFormat.get().format(now.getTime()) + "T" + strValue;
-            UTCTime = new Timestamp(jsTimeFormat.get().parse(strValue).getTime());
+            strValue = JsonUtils.createDateFormat().format(now.getTime()) + "T" + strValue;
+            UTCTime = new Timestamp(JsonUtils.createJSTimeFormat().parse(strValue).getTime());
           }
           if (property.getDomainType() instanceof TimestampDomainType) {
             Date localTime = convertToLocalTime(UTCTime);
@@ -182,12 +175,13 @@ public class JsonToDataConverter {
             return UTCTime;
           } else if (property.getDomainType() instanceof AbsoluteDateTimeDomainType) {
             final String repairedString = JsonUtils.convertFromXSDToJavaFormat((String) value);
-            return new Timestamp(jsTimeFormat.get().parse(repairedString).getTime());
+            return new Timestamp(JsonUtils.createJSTimeFormat().parse(repairedString).getTime());
           } else if (property.isDatetime() || Timestamp.class.isAssignableFrom(clz)) {
             final String repairedString = JsonUtils.convertFromXSDToJavaFormat((String) value);
-            return new Timestamp(xmlDateTimeFormat.get().parse(repairedString).getTime());
+            return new Timestamp(
+                JsonUtils.createDateTimeFormat().parse(repairedString).getTime());
           } else {
-            return xmlDateFormat.get().parse((String) value);
+            return JsonUtils.createDateFormat().parse((String) value);
           }
         } catch (ParseException e) {
           throw new Error(e);
@@ -391,7 +385,7 @@ public class JsonToDataConverter {
         try {
           final String repairedString = JsonUtils.convertFromXSDToJavaFormat(jsonDateStr);
           final Date jsonDate = new Timestamp(
-              xmlDateTimeFormat.get().parse(repairedString).getTime());
+              JsonUtils.createDateTimeFormat().parse(repairedString).getTime());
           final Date objectDate = ((Traceable) obObject).getUpdated();
           if (!areDatesEqual(jsonDate, objectDate, true, false)) {
             // return this message code to let the client show a translated label
