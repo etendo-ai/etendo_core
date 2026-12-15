@@ -1,1 +1,3 @@
 com.etendoerp.sif.general.battery.RectificativeInvoiceNoSifTest	Falta la secuencia de C_BPartner.EM_Etgo_Identifier (com.etendoerp.go) en la org ESP
+com.etendoerp.webhookevents.WebhookErrorsTest	Llaman por HTTP a un Etendo en localhost:8080 y el workflow no levanta Tomcat
+com.etendoerp.webhookevents.WebhookSetupTest	Llaman por HTTP a un Etendo en localhost:8080 y el workflow no levanta Tomcat
