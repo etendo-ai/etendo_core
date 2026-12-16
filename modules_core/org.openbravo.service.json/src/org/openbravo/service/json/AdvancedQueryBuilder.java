@@ -24,6 +24,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -158,6 +159,9 @@ public class AdvancedQueryBuilder {
   private List<String> selectClauseParts = new ArrayList<String>();
 
   private String orderByClause = null;
+
+  // ETP-6748: terms of the tab's own HQL order by clause, which skip the sort allowlist
+  private Set<String> tabSortTerms = Collections.emptySet();
   private String whereClause = null;
   private String joinClause = null;
 
@@ -663,7 +667,7 @@ public class AdvancedQueryBuilder {
     // ETP-6748: getPropertiesOnPath resolves the valid prefix of a path and ignores the rest, which
     // would otherwise reach the where clause verbatim (left field name or *Field operator value)
     if (!isPropertyPath(fieldName)) {
-      throw new OBException("Refused criterion: unsupported field name");
+      throw new RefusedQueryException("Refused criterion: unsupported field name");
     }
 
     // special cases:
@@ -1418,8 +1422,9 @@ public class AdvancedQueryBuilder {
       if (!firstElement) {
         sb.append(",");
       }
-      sb.append(
-          getOrderByClausePart(localOrderBy.trim().replace(DalUtil.FIELDSEPARATOR, DalUtil.DOT)));
+      String term = normalizeSortTerm(localOrderBy);
+      boolean fromTab = tabSortTerms != null && tabSortTerms.contains(term);
+      sb.append(fromTab ? resolveOrderByClausePart(term) : getOrderByClausePart(term));
       firstElement = false;
     }
 
@@ -1447,6 +1452,15 @@ public class AdvancedQueryBuilder {
 
   protected String getOrderByClausePart(String orderByParam) {
     validateSortExpression(orderByParam);
+    return resolveOrderByClausePart(orderByParam);
+  }
+
+  private static String normalizeSortTerm(String term) {
+    return term.trim().replace(DalUtil.FIELDSEPARATOR, DalUtil.DOT);
+  }
+
+  /** Resolves a sort term against the entity without validating it. */
+  String resolveOrderByClausePart(String orderByParam) {
     // Support for one argument functions
     // Supports descending order, both -functionName(param), functionName(param) desc and
     // functionName(param) DESC
@@ -2032,7 +2046,7 @@ public class AdvancedQueryBuilder {
    */
   public static String validateExistsQuery(String query) {
     if (query == null || !EXISTS_TEMPLATE.matcher(query.trim()).matches()) {
-      throw new OBException("Refused exists criterion: unsupported existsQuery");
+      throw new RefusedQueryException("Refused exists criterion: unsupported existsQuery");
     }
     return query;
   }
@@ -2050,7 +2064,40 @@ public class AdvancedQueryBuilder {
    */
   static void validateSummary(String function, String field) {
     if (!SUMMARY_FUNCTIONS.contains(function) || !isPropertyPath(field)) {
-      throw new OBException("Refused summary: unsupported function or field");
+      throw new RefusedQueryException("Refused summary: unsupported function or field");
+    }
+  }
+
+  /**
+   * Marks the given clause as the tab's own HQL order by clause (AD_Tab.HqlOrderByClause, authored
+   * in the Application Dictionary and relayed by the Classic grid as _orderBy). Its terms skip the
+   * sort allowlist and resolve as they always did; any other term is still validated. Only call it
+   * when {@link #isTabOrderByClause(String, String)} holds for the clause.
+   */
+  public void setTabOrderByClause(String clause) {
+    Set<String> terms = new HashSet<>();
+    if (clause != null) {
+      for (String term : clause.split(",")) {
+        terms.add(normalizeSortTerm(term));
+      }
+    }
+    tabSortTerms = terms;
+  }
+
+  /**
+   * @return true when the order by sent by the client is exactly the HQL order by clause of the
+   *         given tab, so it is Application Dictionary configuration and not client text
+   */
+  public static boolean isTabOrderByClause(String tabId, String orderBy) {
+    if (StringUtils.isBlank(tabId) || StringUtils.isBlank(orderBy)) {
+      return false;
+    }
+    OBContext.setAdminMode(true);
+    try {
+      Tab tab = OBDal.getInstance().get(Tab.class, tabId);
+      return tab != null && orderBy.equals(tab.getHqlorderbyclause());
+    } finally {
+      OBContext.restorePreviousMode();
     }
   }
 
@@ -2063,7 +2110,7 @@ public class AdvancedQueryBuilder {
    */
   public static void validateSortExpression(String orderByParam) {
     if (orderByParam == null || !SORT_EXPRESSION.matcher(orderByParam).matches()) {
-      throw new OBException("Refused sort: unsupported sort expression");
+      throw new RefusedQueryException("Refused sort: unsupported sort expression");
     }
   }
 

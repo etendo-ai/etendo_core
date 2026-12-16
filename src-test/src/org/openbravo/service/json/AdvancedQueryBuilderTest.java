@@ -7,6 +7,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 import java.lang.reflect.InvocationTargetException;
 
 import java.lang.reflect.Field;
@@ -17,9 +23,13 @@ import org.codehaus.jettison.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.MockedStatic;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.objenesis.ObjenesisStd;
 import org.openbravo.base.exception.OBException;
+import org.openbravo.dal.core.OBContext;
+import org.openbravo.dal.service.OBDal;
+import org.openbravo.model.ad.ui.Tab;
 
 /**
  * Tests for {@link AdvancedQueryBuilder}.
@@ -35,6 +45,12 @@ public class AdvancedQueryBuilderTest {
   private static final String LESS_OR_EQUAL = "lessOrEqual";
   private static final String CONTAINS = "contains";
   private static final String ORG_IN_0 = "org in ('0')";
+  private static final String TAB_ID = "TAB";
+  private static final String ACCOUNTING_ORDER_BY = "accountingSchema.name, accountingDate, "
+      + "abs(debit) desc, credit desc, value";
+  private static final String ADD_PAYMENT_ORDER_BY = "obSelected desc, paymentPriority, "
+      + "expectedDate, coalesce(orderDocumentno, invoiceorderDocumentno)";
+  private static final String ORDER_BY_PLACEHOLDER = "@orderByClause@";
 
   private AdvancedQueryBuilder instance;
   /** Sets up test fixtures. */
@@ -755,6 +771,69 @@ public class AdvancedQueryBuilderTest {
           () -> invokeBuildFieldClause(fieldName));
       assertTrue(e.getCause() instanceof OBException);
     }
+  }
+
+  /**
+   * The HQL order by clause shipped on the core Accounting tabs (Fact_Acct), which Classic relays as
+   * _orderBy. Its function term is resolved as before when it is the tab's own clause.
+   */
+  @Test
+  public void testTabOrderByClauseTermsSkipTheSortAllowlist() {
+    AdvancedQueryBuilder builder = resolvingBuilder();
+    builder.setOrderBy(ACCOUNTING_ORDER_BY + ",id");
+    builder.setTabOrderByClause(ACCOUNTING_ORDER_BY);
+    assertEquals(" order by r(accountingSchema.name),r(accountingDate),r(abs(debit) desc),"
+        + "r(credit desc),r(value),r(id)", builder.getOrderByClause());
+  }
+
+  /** The same clause sent by a client without matching the tab's clause is still refused. */
+  @Test
+  public void testOrderByClauseNotFromTabIsRefused() {
+    AdvancedQueryBuilder builder = resolvingBuilder();
+    builder.setOrderBy(ACCOUNTING_ORDER_BY + ",id");
+    expectThrows(RefusedQueryException.class, builder::getOrderByClause);
+  }
+
+  /** A term the tab's clause does not hold is validated even when the rest comes from the tab. */
+  @Test
+  public void testTermOutsideTabOrderByClauseIsRefused() {
+    AdvancedQueryBuilder builder = resolvingBuilder();
+    builder.setOrderBy(ACCOUNTING_ORDER_BY + ",pg_sleep(debit)");
+    builder.setTabOrderByClause(ACCOUNTING_ORDER_BY);
+    expectThrows(RefusedQueryException.class, builder::getOrderByClause);
+  }
+
+  /**
+   * Only the exact clause of the requested tab is trusted: the shipped Accounting, Add Payment and
+   * Create Lines From Order (transformer placeholder) clauses, never a variant or another tab's.
+   */
+  @Test
+  public void testIsTabOrderByClauseMatchesOnlyTheTabClause() {
+    for (String clause : new String[] { ACCOUNTING_ORDER_BY, ADD_PAYMENT_ORDER_BY,
+        ORDER_BY_PLACEHOLDER }) {
+      try (MockedStatic<OBDal> dal = mockStatic(OBDal.class);
+          MockedStatic<OBContext> ctx = mockStatic(OBContext.class)) {
+        OBDal obDal = mock(OBDal.class);
+        Tab tab = mock(Tab.class);
+        dal.when(OBDal::getInstance).thenReturn(obDal);
+        when(obDal.get(Tab.class, TAB_ID)).thenReturn(tab);
+        when(tab.getHqlorderbyclause()).thenReturn(clause);
+        assertTrue(clause, AdvancedQueryBuilder.isTabOrderByClause(TAB_ID, clause));
+        assertFalse(clause,
+            AdvancedQueryBuilder.isTabOrderByClause(TAB_ID, clause + ",pg_sleep(1)"));
+        assertFalse(clause, AdvancedQueryBuilder.isTabOrderByClause("OTHER", clause));
+        assertFalse(clause, AdvancedQueryBuilder.isTabOrderByClause(null, clause));
+        assertFalse(clause, AdvancedQueryBuilder.isTabOrderByClause(TAB_ID, null));
+      }
+    }
+  }
+
+  /** A builder whose term resolution is stubbed, so only the validation gate is exercised. */
+  private AdvancedQueryBuilder resolvingBuilder() {
+    AdvancedQueryBuilder builder = spy(instance);
+    doAnswer(inv -> "r(" + inv.getArgument(0) + ")").when(builder)
+        .resolveOrderByClausePart(anyString());
+    return builder;
   }
 
   private String invokeBuildFieldClause(String fieldName) throws Exception {

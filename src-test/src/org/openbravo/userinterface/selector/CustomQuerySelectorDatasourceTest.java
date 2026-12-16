@@ -1,5 +1,18 @@
 /*
- * Unit tests for CustomQuerySelectorDatasource criteria handling.
+ *************************************************************************
+ * The contents of this file are subject to the Etendo License
+ * (the "License"), you may not use this file except in compliance with
+ * the License.
+ * You may obtain a copy of the License at
+ * https://github.com/etendosoftware/etendo_core/blob/main/legal/Etendo_license.txt
+ * Software distributed under the License is distributed on an
+ * "AS IS" basis, WITHOUT WARRANTY OF ANY KIND, either express or
+ * implied. See the License for the specific language governing rights
+ * and limitations under the License.
+ * All portions are Copyright (C) 2021-2026 FUTIT SERVICES, S.L
+ * All Rights Reserved.
+ * Contributor(s): Futit Services S.L.
+ *************************************************************************
  */
 package org.openbravo.userinterface.selector;
 
@@ -25,6 +38,8 @@ import org.openbravo.service.json.AdvancedQueryBuilder;
 /**
  * Tests that the exists criterion of a custom query selector accepts only the characteristics
  * template and binds its values as parameters instead of quoting them into the query.
+ *
+ * @covers org.openbravo.userinterface.selector.CustomQuerySelectorDatasource
  */
 public class CustomQuerySelectorDatasourceTest {
 

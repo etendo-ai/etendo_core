@@ -793,6 +793,11 @@ public class DefaultJsonDataService implements JsonDataService {
         orderBy = sortBy;
       } else if (parameters.get(JsonConstants.ORDERBY_PARAMETER) != null) {
         orderBy = parameters.get(JsonConstants.ORDERBY_PARAMETER);
+        // ETP-6748: the tab's own HQL order by clause is AD configuration, not client text
+        if (AdvancedQueryBuilder
+            .isTabOrderByClause(parameters.get(JsonConstants.TAB_PARAMETER), orderBy)) {
+          queryService.setTabOrderByClause(orderBy);
+        }
       }
 
       if (parameters.get(JsonConstants.SUMMARY_PARAMETER) != null
