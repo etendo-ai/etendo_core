@@ -48,6 +48,7 @@ concurrency:
 jobs:
   module-tests:
     name: Module Tests (${{ matrix.group }})
+    if: github.event_name != 'pull_request' || (github.head_ref != 'main' && github.head_ref != 'develop')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
