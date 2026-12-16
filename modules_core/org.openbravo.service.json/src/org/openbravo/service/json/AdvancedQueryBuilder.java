@@ -660,6 +660,11 @@ public class AdvancedQueryBuilder {
 
   private String buildFieldClause(List<Property> properties, Property property, String fieldName,
       String operator) {
+    // ETP-6748: getPropertiesOnPath resolves the valid prefix of a path and ignores the rest, which
+    // would otherwise reach the where clause verbatim (left field name or *Field operator value)
+    if (!isPropertyPath(fieldName)) {
+      throw new OBException("Refused criterion: unsupported field name");
+    }
 
     // special cases:
     // TableDomainType

@@ -744,6 +744,28 @@ public class AdvancedQueryBuilderTest {
     }
   }
 
+  /**
+   * A field name whose tail is not a property path is refused. Before, the first segments were
+   * resolved and the rest reached the where clause verbatim.
+   */
+  @Test
+  public void testFieldNameWithTrailingHqlIsRefused() {
+    for (String fieldName : new String[] { "businessPartner.id is not null) or (e.businessPartner",
+        "businessPartner.name) or (1=1", "documentNo or 1=1" }) {
+      InvocationTargetException e = assertThrows(fieldName, InvocationTargetException.class,
+          () -> invokeBuildFieldClause(fieldName));
+      assertTrue(e.getCause() instanceof OBException);
+    }
+  }
+
+  private String invokeBuildFieldClause(String fieldName) throws Exception {
+    Method method = AdvancedQueryBuilder.class.getDeclaredMethod("buildFieldClause",
+        java.util.List.class, org.openbravo.base.model.Property.class, String.class,
+        String.class);
+    method.setAccessible(true);
+    return (String) method.invoke(instance, null, null, fieldName, EQUALS);
+  }
+
   private void setTypedParameters() throws Exception {
     Field typedParamsField = AdvancedQueryBuilder.class.getDeclaredField("typedParameters");
     typedParamsField.setAccessible(true);
