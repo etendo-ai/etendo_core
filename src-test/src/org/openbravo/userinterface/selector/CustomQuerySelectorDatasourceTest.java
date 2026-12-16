@@ -5,7 +5,6 @@ package org.openbravo.userinterface.selector;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
@@ -75,7 +74,7 @@ public class CustomQuerySelectorDatasourceTest {
   public void testExistsQueryBreakoutIsRefused() throws Exception {
     JSONArray criteria = new JSONArray()
         .put(existsCriterion("exists (from Order o where 1=1) or (1=1)", "A1"));
-    InvocationTargetException e = assertThrows(InvocationTargetException.class,
+    InvocationTargetException e = expectThrows(InvocationTargetException.class,
         () -> invokeGetCriteria(criteria));
     assertTrue(e.getCause() instanceof OBException);
   }
@@ -103,5 +102,33 @@ public class CustomQuerySelectorDatasourceTest {
         String[].class, List.class);
     method.setAccessible(true);
     return (String) method.invoke(instance, operatorValue, typedParameters);
+  }
+
+  /** A call that may throw; stands in for JUnit 4.13's ThrowingRunnable (core runs JUnit 4.12). */
+  @FunctionalInterface
+  private interface ThrowingCall {
+    void run() throws Throwable;
+  }
+
+  /** JUnit 4.12-compatible assertThrows: returns the expected throwable or fails. */
+  private static <T extends Throwable> T expectThrows(Class<T> expected, ThrowingCall call) {
+    return expectThrows(null, expected, call);
+  }
+
+  /** JUnit 4.12-compatible assertThrows with a failure message prefix. */
+  private static <T extends Throwable> T expectThrows(String message, Class<T> expected,
+      ThrowingCall call) {
+    String prefix = message == null ? "" : message + ": ";
+    try {
+      call.run();
+    } catch (Throwable actual) {
+      if (expected.isInstance(actual)) {
+        return expected.cast(actual);
+      }
+      throw new AssertionError(prefix + "unexpected exception type thrown; expected "
+          + expected.getSimpleName() + " but was " + actual.getClass().getSimpleName(), actual);
+    }
+    throw new AssertionError(
+        prefix + "expected " + expected.getSimpleName() + " to be thrown, but nothing was thrown");
   }
 }

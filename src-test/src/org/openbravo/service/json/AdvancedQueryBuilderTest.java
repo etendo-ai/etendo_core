@@ -6,7 +6,6 @@ package org.openbravo.service.json;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import java.lang.reflect.InvocationTargetException;
 
@@ -665,7 +664,7 @@ public class AdvancedQueryBuilderTest {
         String.format(CHARACTERISTICS_EXISTS, "e").replace("$value", "$value) or (1=1"),
         "1=1", "", null };
     for (String payload : payloads) {
-      assertThrows(payload, OBException.class,
+      expectThrows(payload, OBException.class,
           () -> AdvancedQueryBuilder.validateExistsQuery(payload));
     }
   }
@@ -693,7 +692,7 @@ public class AdvancedQueryBuilderTest {
     criterion.put("fieldName", "product");
     criterion.put("existsQuery", "exists (from Order o where 1=1) or (1=1)");
     criterion.put("value", new JSONArray().put("A1"));
-    InvocationTargetException e = assertThrows(InvocationTargetException.class,
+    InvocationTargetException e = expectThrows(InvocationTargetException.class,
         () -> invokeParseSingleClause(criterion));
     assertTrue(e.getCause() instanceof OBException);
   }
@@ -702,7 +701,7 @@ public class AdvancedQueryBuilderTest {
   @Test
   public void testSummaryRefusesUnknownFunction() {
     for (String fn : new String[] { "upper", "sum(e.id)) from Order o where (1=1", "SUM", "" }) {
-      assertThrows(fn, OBException.class,
+      expectThrows(fn, OBException.class,
           () -> instance.addSelectFunctionPart(fn, "grandTotalAmount"));
     }
   }
@@ -710,9 +709,9 @@ public class AdvancedQueryBuilderTest {
   /** A summary key that is not a property path is refused, also for count. */
   @Test
   public void testSummaryRefusesNonPathField() {
-    assertThrows(OBException.class,
+    expectThrows(OBException.class,
         () -> instance.addSelectFunctionPart("sum", "grandTotalAmount) , (select 1"));
-    assertThrows(OBException.class,
+    expectThrows(OBException.class,
         () -> instance.addSelectFunctionPart("count", "id) from Order o where (1=1"));
   }
 
@@ -740,7 +739,7 @@ public class AdvancedQueryBuilderTest {
     for (String sort : new String[] { "pg_sleep(1)", "coalesce(name)", "(select 1)",
         "documentNo desc,(case", "documentNo (select", "upper(name) || 1",
         "documentNo) or (1=1", "upper((select 1))", "" }) {
-      assertThrows(sort, OBException.class, () -> instance.getOrderByClausePart(sort));
+      expectThrows(sort, OBException.class, () -> instance.getOrderByClausePart(sort));
     }
   }
 
@@ -752,7 +751,7 @@ public class AdvancedQueryBuilderTest {
   public void testFieldNameWithTrailingHqlIsRefused() {
     for (String fieldName : new String[] { "businessPartner.id is not null) or (e.businessPartner",
         "businessPartner.name) or (1=1", "documentNo or 1=1" }) {
-      InvocationTargetException e = assertThrows(fieldName, InvocationTargetException.class,
+      InvocationTargetException e = expectThrows(fieldName, InvocationTargetException.class,
           () -> invokeBuildFieldClause(fieldName));
       assertTrue(e.getCause() instanceof OBException);
     }
@@ -847,5 +846,33 @@ public class AdvancedQueryBuilderTest {
     Method method = AdvancedQueryBuilder.class.getDeclaredMethod("escapeLike", String.class);
     method.setAccessible(true);
     return (String) method.invoke(instance, value);
+  }
+
+  /** A call that may throw; stands in for JUnit 4.13's ThrowingRunnable (core runs JUnit 4.12). */
+  @FunctionalInterface
+  private interface ThrowingCall {
+    void run() throws Throwable;
+  }
+
+  /** JUnit 4.12-compatible assertThrows: returns the expected throwable or fails. */
+  private static <T extends Throwable> T expectThrows(Class<T> expected, ThrowingCall call) {
+    return expectThrows(null, expected, call);
+  }
+
+  /** JUnit 4.12-compatible assertThrows with a failure message prefix. */
+  private static <T extends Throwable> T expectThrows(String message, Class<T> expected,
+      ThrowingCall call) {
+    String prefix = message == null ? "" : message + ": ";
+    try {
+      call.run();
+    } catch (Throwable actual) {
+      if (expected.isInstance(actual)) {
+        return expected.cast(actual);
+      }
+      throw new AssertionError(prefix + "unexpected exception type thrown; expected "
+          + expected.getSimpleName() + " but was " + actual.getClass().getSimpleName(), actual);
+    }
+    throw new AssertionError(
+        prefix + "expected " + expected.getSimpleName() + " to be thrown, but nothing was thrown");
   }
 }
