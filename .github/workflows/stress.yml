@@ -20,7 +20,7 @@ on:
         default: read,write,confirm,onboarding,master,journey
       core_ref:
         description: etendo_core branch to build
-        default: epic/ETP-3504
+        default: main
       go_ref:
         description: com.etendoerp.go branch to build
         default: main
@@ -33,8 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # GO still lives on epic/ETP-3504 of etendo_core: switch to main once that branch is merged.
-  CORE_BRANCH: ${{ inputs.core_ref || 'epic/ETP-3504' }}
+  CORE_BRANCH: ${{ inputs.core_ref || 'main' }}
   GO_BRANCH: ${{ inputs.go_ref || 'main' }}
 
 jobs:
