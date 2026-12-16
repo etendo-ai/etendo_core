@@ -1,0 +1,35 @@
+name: Branch sync
+
+on:
+  workflow_run:
+    workflows: [Core Tests, Module Tests]
+    types: [completed]
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: branch-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync develop and main
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Open and merge the sync PR
+        env:
+          GH_TOKEN: ${{ secrets.ETENDOBOT_TOKEN || github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: bash .github/scripts/branch-sync.sh
