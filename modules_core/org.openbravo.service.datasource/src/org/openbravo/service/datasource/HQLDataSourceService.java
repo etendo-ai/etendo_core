@@ -727,6 +727,11 @@ public class HQLDataSourceService extends ReadOnlyDataSourceService {
     boolean checkIsNotNull = false;
     Property property = entity.getProperty(propertyName, checkIsNotNull);
     if (property == null) {
+      // ETP-6748: a sort that is not an entity property goes into the HQL as is, so each of its
+      // comma-separated terms must be a plain sort expression
+      for (String term : propertyName.split(",")) {
+        AdvancedQueryBuilder.validateSortExpression(term.trim());
+      }
       orderByClause = ORDERBY + propertyName;
     } else {
       Column column = OBDal.getInstance().get(Column.class, property.getColumnId());

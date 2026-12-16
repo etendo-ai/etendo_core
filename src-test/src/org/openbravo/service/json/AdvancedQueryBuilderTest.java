@@ -6,17 +6,21 @@ package org.openbravo.service.json;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import java.lang.reflect.InvocationTargetException;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
+import org.codehaus.jettison.json.JSONArray;
+import org.codehaus.jettison.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.objenesis.ObjenesisStd;
+import org.openbravo.base.exception.OBException;
 
 /**
  * Tests for {@link AdvancedQueryBuilder}.
@@ -635,6 +639,122 @@ public class AdvancedQueryBuilderTest {
     assertNull(joinClauseField.get(instance));
     assertNull(whereClauseField.get(instance));
     assertNull(orderByClauseField.get(instance));
+  }
+
+  // --- Client query text is validated, never spliced (ETP-6748) ---
+
+  private static final String CHARACTERISTICS_EXISTS = "exists (from ProductCharacteristicValue v"
+      + " where %s = v.product and v.characteristicValue.id in ($value))";
+
+  /** The Classic characteristics filter template is accepted for every product path it builds. */
+  @Test
+  public void testExistsQueryAcceptsCharacteristicsTemplate() {
+    for (String path : new String[] { "e", "e.product", "e.product.productCategory",
+        "p.product" }) {
+      String query = String.format(CHARACTERISTICS_EXISTS, path);
+      assertEquals(query, AdvancedQueryBuilder.validateExistsQuery(query));
+    }
+  }
+
+  /** Any other exists text is refused, including a template followed by a breakout. */
+  @Test
+  public void testExistsQueryRefusesInjectedText() {
+    String[] payloads = { "exists (from Order o where 1=1) or (1=1)",
+        String.format(CHARACTERISTICS_EXISTS, "e") + ") or (1=1",
+        String.format(CHARACTERISTICS_EXISTS, "e) or (1=1 or e"),
+        String.format(CHARACTERISTICS_EXISTS, "e").replace("$value", "$value) or (1=1"),
+        "1=1", "", null };
+    for (String payload : payloads) {
+      assertThrows(payload, OBException.class,
+          () -> AdvancedQueryBuilder.validateExistsQuery(payload));
+    }
+  }
+
+  /** The exists criterion binds its values and keeps the accepted template. */
+  @Test
+  public void testParseExistsCriterionUsesTemplateAndBindsValues() throws Exception {
+    setTypedParameters();
+    JSONObject criterion = new JSONObject();
+    criterion.put("operator", "exists");
+    criterion.put("fieldName", "product");
+    criterion.put("existsQuery", String.format(CHARACTERISTICS_EXISTS, "e.product"));
+    criterion.put("value", new JSONArray().put("A1").put("B2"));
+    String clause = invokeParseSingleClause(criterion);
+    assertTrue(clause.startsWith("exists (from ProductCharacteristicValue v where e.product"));
+    assertFalse(clause.contains("$value"));
+  }
+
+  /** An exists criterion carrying injected text is refused, not dropped. */
+  @Test
+  public void testParseExistsCriterionRefusesBreakout() throws Exception {
+    setTypedParameters();
+    JSONObject criterion = new JSONObject();
+    criterion.put("operator", "exists");
+    criterion.put("fieldName", "product");
+    criterion.put("existsQuery", "exists (from Order o where 1=1) or (1=1)");
+    criterion.put("value", new JSONArray().put("A1"));
+    InvocationTargetException e = assertThrows(InvocationTargetException.class,
+        () -> invokeParseSingleClause(criterion));
+    assertTrue(e.getCause() instanceof OBException);
+  }
+
+  /** Summary functions outside sum/avg/min/max/count are refused before the select is built. */
+  @Test
+  public void testSummaryRefusesUnknownFunction() {
+    for (String fn : new String[] { "upper", "sum(e.id)) from Order o where (1=1", "SUM", "" }) {
+      assertThrows(fn, OBException.class,
+          () -> instance.addSelectFunctionPart(fn, "grandTotalAmount"));
+    }
+  }
+
+  /** A summary key that is not a property path is refused, also for count. */
+  @Test
+  public void testSummaryRefusesNonPathField() {
+    assertThrows(OBException.class,
+        () -> instance.addSelectFunctionPart("sum", "grandTotalAmount) , (select 1"));
+    assertThrows(OBException.class,
+        () -> instance.addSelectFunctionPart("count", "id) from Order o where (1=1"));
+  }
+
+  /** The five Classic summary functions on a property path pass validation. */
+  @Test
+  public void testSummaryAcceptsClassicFunctions() {
+    for (String fn : new String[] { "sum", "avg", "min", "max", "count" }) {
+      AdvancedQueryBuilder.validateSummary(fn, "businessPartner.name");
+    }
+  }
+
+  /** Sort tokens Classic sends, and upper/lower on a path, pass validation. */
+  @Test
+  public void testSortAcceptsPlainPathsAndUpperLower() {
+    for (String sort : new String[] { "documentNo", "-documentNo", "documentNo desc",
+        "documentNo DESC", "documentNo asc", "businessPartner._identifier", "e.documentNo",
+        "upper(name)", "-lower(name)", "upper(name) desc", "lower(-name)" }) {
+      AdvancedQueryBuilder.validateSortExpression(sort);
+    }
+  }
+
+  /** Function, subquery and direction-token payloads in a sort are refused before any HQL. */
+  @Test
+  public void testSortRefusesInjectedText() {
+    for (String sort : new String[] { "pg_sleep(1)", "coalesce(name)", "(select 1)",
+        "documentNo desc,(case", "documentNo (select", "upper(name) || 1",
+        "documentNo) or (1=1", "upper((select 1))", "" }) {
+      assertThrows(sort, OBException.class, () -> instance.getOrderByClausePart(sort));
+    }
+  }
+
+  private void setTypedParameters() throws Exception {
+    Field typedParamsField = AdvancedQueryBuilder.class.getDeclaredField("typedParameters");
+    typedParamsField.setAccessible(true);
+    typedParamsField.set(instance, new java.util.ArrayList<>());
+  }
+
+  private String invokeParseSingleClause(JSONObject criterion) throws Exception {
+    Method method = AdvancedQueryBuilder.class.getDeclaredMethod("parseSingleClause",
+        JSONObject.class);
+    method.setAccessible(true);
+    return (String) method.invoke(instance, criterion);
   }
 
   // --- Helper methods for reflection-based testing ---

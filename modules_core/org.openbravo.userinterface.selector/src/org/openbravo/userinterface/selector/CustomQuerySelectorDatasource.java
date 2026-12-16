@@ -44,6 +44,7 @@ import org.codehaus.jettison.json.JSONObject;
 import org.hibernate.Hibernate;
 import org.hibernate.criterion.Restrictions;
 import org.hibernate.query.Query;
+import org.openbravo.base.exception.OBException;
 import org.openbravo.base.model.ModelProvider;
 import org.openbravo.base.model.domaintype.BigDecimalDomainType;
 import org.openbravo.base.model.domaintype.BooleanDomainType;
@@ -362,12 +363,7 @@ public class CustomQuerySelectorDatasource extends ReadOnlyDataSourceService {
     String whereClause = "";
 
     if (operator != null && operator.equals(AdvancedQueryBuilder.EXISTS_QUERY_KEY)) {
-      String val = "";
-      for (int i = 1; i < operatorvalue.length; i++) {
-        val += i > 1 ? " and " : "";
-        val += operatorvalue[i];
-      }
-      return val;
+      return getExistsWhereClause(operatorvalue, typedParameters);
     }
 
     DomainType domainType = ModelProvider.getInstance()
@@ -605,25 +601,23 @@ public class CustomQuerySelectorDatasource extends ReadOnlyDataSourceService {
         String[] criterion;
         if (operator.equals(AdvancedQueryBuilder.OPERATOR_EXISTS)
             && criteria.has(AdvancedQueryBuilder.EXISTS_QUERY_KEY)) {
-          String value = "";
-          JSONArray values = criteria.getJSONArray("value");
-          for (int v = 0; v < values.length(); v++) {
-            value += value.length() > 0 ? ", " : "";
-            value += "'" + values.getString(v) + "'";
-          }
-          String qry = criteria.getString(AdvancedQueryBuilder.EXISTS_QUERY_KEY)
-              .replace(AdvancedQueryBuilder.EXISTS_VALUE_HOLDER, value);
+          // ETP-6748: only the characteristics template is accepted; its values are kept apart and
+          // bound as parameters in getExistsWhereClause, never quoted into the query.
+          String qry = AdvancedQueryBuilder
+              .validateExistsQuery(criteria.getString(AdvancedQueryBuilder.EXISTS_QUERY_KEY));
+          String values = criteria.getJSONArray("value").toString();
 
           if (criteriaValues.containsKey(fieldName)) {
             // assuming it is possible to have more than one query for exists in same field, storing
-            // them as array
+            // them as (query, values) pairs
             String[] originalCriteria = criteriaValues.get(fieldName);
             List<String> newCriteria = new ArrayList<String>(Arrays.asList(originalCriteria));
             newCriteria.add(qry);
+            newCriteria.add(values);
             criteriaValues.put(fieldName, newCriteria.toArray(new String[newCriteria.size()]));
           } else {
             criteriaValues.put(fieldName,
-                new String[] { AdvancedQueryBuilder.EXISTS_QUERY_KEY, qry });
+                new String[] { AdvancedQueryBuilder.EXISTS_QUERY_KEY, qry, values });
           }
         } else {
           criterion = new String[] { operator, criteria.getString("value") };
@@ -650,6 +644,29 @@ public class CustomQuerySelectorDatasource extends ReadOnlyDataSourceService {
     } catch (JSONException e) {
       return null;
     }
+  }
+
+  /**
+   * Joins the exists queries stored by {@link #getCriteria(JSONArray)} as (query, values) pairs,
+   * binding each value as a typed parameter in place of the {@code $value} holder.
+   */
+  private String getExistsWhereClause(String[] operatorvalue, List<Object> typedParameters) {
+    StringBuilder clause = new StringBuilder();
+    try {
+      for (int i = 1; i + 1 < operatorvalue.length; i += 2) {
+        JSONArray values = new JSONArray(operatorvalue[i + 1]);
+        StringBuilder aliases = new StringBuilder();
+        for (int v = 0; v < values.length(); v++) {
+          aliases.append(v > 0 ? ", " : "")
+              .append(getTypedParameterAlias(typedParameters, values.getString(v)));
+        }
+        clause.append(i > 1 ? " and " : "")
+            .append(operatorvalue[i].replace(AdvancedQueryBuilder.EXISTS_VALUE_HOLDER, aliases));
+      }
+    } catch (JSONException e) {
+      throw new OBException("Invalid exists criterion values", e);
+    }
+    return clause.toString();
   }
 
   private String getTypedParameterAlias(List<Object> typedParameters, Object value) {

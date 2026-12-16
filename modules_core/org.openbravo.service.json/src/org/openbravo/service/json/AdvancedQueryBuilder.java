@@ -128,6 +128,21 @@ public class AdvancedQueryBuilder {
   private static final String OPERATOR_IBETWEEN = "iBetween";
   private static final String OPERATOR_IBETWEENINCLUSIVE = "iBetweenInclusive";
   public static final String OPERATOR_EXISTS = "exists";
+
+  // ETP-6748: client text is only accepted in these shapes, never spliced into the HQL as is.
+  // Possessive quantifiers: a backtracking repeated group overflows the stack on long input.
+  private static final String PATH = "[A-Za-z_$][A-Za-z0-9_$]*+"
+      + "(?:\\.[A-Za-z_$][A-Za-z0-9_$]*+)*+";
+  private static final Pattern PROPERTY_PATH = Pattern.compile(PATH);
+  private static final Set<String> SUMMARY_FUNCTIONS = Set.of("sum", "avg", "min", "max",
+      "count");
+  private static final Pattern SORT_EXPRESSION = Pattern.compile(
+      "-?(?:(?:upper|lower)\\(-?" + PATH + "\\)|" + PATH + ")(?: (?i:asc|desc))?");
+  // The only exists query the Classic UI builds (product characteristics filter).
+  private static final Pattern EXISTS_TEMPLATE = Pattern
+      .compile("exists\\s*\\(\\s*from\\s+ProductCharacteristicValue\\s+v\\s+where\\s+" + PATH
+          + "\\s*=\\s*v\\.product\\s+and\\s+v\\.characteristicValue\\.id\\s+in\\s*"
+          + "\\(\\s*\\$value\\s*\\)\\s*\\)");
   private static final String ACCESIBLE_ORG_TREE_ARG = "#AccessibleOrgTree";
 
   private JSONObject criteria = null;
@@ -470,7 +485,7 @@ public class AdvancedQueryBuilder {
     Object value = jsonCriteria.has(VALUE_KEY) ? jsonCriteria.get(VALUE_KEY) : null;
 
     if (operator.equals(OPERATOR_EXISTS)) {
-      String query = jsonCriteria.getString(EXISTS_QUERY_KEY);
+      String query = validateExistsQuery(jsonCriteria.optString(EXISTS_QUERY_KEY, null));
       String alias = getTypedParameterAlias();
       query = query.replace(EXISTS_VALUE_HOLDER, alias);
 
@@ -1426,6 +1441,7 @@ public class AdvancedQueryBuilder {
   }
 
   protected String getOrderByClausePart(String orderByParam) {
+    validateSortExpression(orderByParam);
     // Support for one argument functions
     // Supports descending order, both -functionName(param), functionName(param) desc and
     // functionName(param) DESC
@@ -1972,6 +1988,7 @@ public class AdvancedQueryBuilder {
   }
 
   public void addSelectFunctionPart(String function, String field) {
+    validateSummary(function, field);
     if ("count".equals(function)) {
       selectClauseParts.add(function + "(*)");
     } else {
@@ -1998,6 +2015,50 @@ public class AdvancedQueryBuilder {
       // lost later. Refer issue https://issues.openbravo.com/view.php?id=25008
       localField = replaceJoinsWithValue(localField);
       selectClauseParts.add(function + "(" + localField + ")");
+    }
+  }
+
+  /**
+   * Returns the given exists query when it is the product characteristics filter template the
+   * Classic UI builds; any other text is refused.
+   *
+   * @throws OBException
+   *           when the query is not that template
+   */
+  public static String validateExistsQuery(String query) {
+    if (query == null || !EXISTS_TEMPLATE.matcher(query.trim()).matches()) {
+      throw new OBException("Refused exists criterion: unsupported existsQuery");
+    }
+    return query;
+  }
+
+  /**
+   * @return true when the value is a property path: identifiers separated by dots, nothing else
+   */
+  public static boolean isPropertyPath(String value) {
+    return value != null && PROPERTY_PATH.matcher(value).matches();
+  }
+
+  /**
+   * Refuses a summary function other than sum/avg/min/max/count, or a field that is not a property
+   * path.
+   */
+  static void validateSummary(String function, String field) {
+    if (!SUMMARY_FUNCTIONS.contains(function) || !isPropertyPath(field)) {
+      throw new OBException("Refused summary: unsupported function or field");
+    }
+  }
+
+  /**
+   * Refuses a sort token that is not a property path or upper/lower of one, optionally negated or
+   * followed by asc/desc.
+   *
+   * @throws OBException
+   *           when the token has any other shape
+   */
+  public static void validateSortExpression(String orderByParam) {
+    if (orderByParam == null || !SORT_EXPRESSION.matcher(orderByParam).matches()) {
+      throw new OBException("Refused sort: unsupported sort expression");
     }
   }
 
