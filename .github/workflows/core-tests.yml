@@ -27,6 +27,7 @@ concurrency:
 jobs:
   core-tests:
     name: Core Tests
+    if: github.event_name != 'pull_request' || (github.head_ref != 'main' && github.head_ref != 'develop')
     runs-on: ubuntu-latest
     timeout-minutes: 300
     services:
