@@ -24,6 +24,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -128,6 +129,21 @@ public class AdvancedQueryBuilder {
   private static final String OPERATOR_IBETWEEN = "iBetween";
   private static final String OPERATOR_IBETWEENINCLUSIVE = "iBetweenInclusive";
   public static final String OPERATOR_EXISTS = "exists";
+
+  // ETP-6748: client text is only accepted in these shapes, never spliced into the HQL as is.
+  // Possessive quantifiers: a backtracking repeated group overflows the stack on long input.
+  private static final String PATH = "[A-Za-z_$][A-Za-z0-9_$]*+"
+      + "(?:\\.[A-Za-z_$][A-Za-z0-9_$]*+)*+";
+  private static final Pattern PROPERTY_PATH = Pattern.compile(PATH);
+  private static final Set<String> SUMMARY_FUNCTIONS = Set.of("sum", "avg", "min", "max",
+      "count");
+  private static final Pattern SORT_EXPRESSION = Pattern.compile(
+      "-?(?:(?:upper|lower)\\(-?" + PATH + "\\)|" + PATH + ")(?: (?i:asc|desc))?");
+  // The only exists query the Classic UI builds (product characteristics filter).
+  private static final Pattern EXISTS_TEMPLATE = Pattern
+      .compile("exists\\s*\\(\\s*from\\s+ProductCharacteristicValue\\s+v\\s+where\\s+" + PATH
+          + "\\s*=\\s*v\\.product\\s+and\\s+v\\.characteristicValue\\.id\\s+in\\s*"
+          + "\\(\\s*\\$value\\s*\\)\\s*\\)");
   private static final String ACCESIBLE_ORG_TREE_ARG = "#AccessibleOrgTree";
 
   private JSONObject criteria = null;
@@ -143,6 +159,9 @@ public class AdvancedQueryBuilder {
   private List<String> selectClauseParts = new ArrayList<String>();
 
   private String orderByClause = null;
+
+  // ETP-6748: terms of the tab's own HQL order by clause, which skip the sort allowlist
+  private Set<String> tabSortTerms = Collections.emptySet();
   private String whereClause = null;
   private String joinClause = null;
 
@@ -470,7 +489,7 @@ public class AdvancedQueryBuilder {
     Object value = jsonCriteria.has(VALUE_KEY) ? jsonCriteria.get(VALUE_KEY) : null;
 
     if (operator.equals(OPERATOR_EXISTS)) {
-      String query = jsonCriteria.getString(EXISTS_QUERY_KEY);
+      String query = validateExistsQuery(jsonCriteria.optString(EXISTS_QUERY_KEY, null));
       String alias = getTypedParameterAlias();
       query = query.replace(EXISTS_VALUE_HOLDER, alias);
 
@@ -645,6 +664,11 @@ public class AdvancedQueryBuilder {
 
   private String buildFieldClause(List<Property> properties, Property property, String fieldName,
       String operator) {
+    // ETP-6748: getPropertiesOnPath resolves the valid prefix of a path and ignores the rest, which
+    // would otherwise reach the where clause verbatim (left field name or *Field operator value)
+    if (!isPropertyPath(fieldName)) {
+      throw new RefusedQueryException("Refused criterion: unsupported field name");
+    }
 
     // special cases:
     // TableDomainType
@@ -1398,8 +1422,9 @@ public class AdvancedQueryBuilder {
       if (!firstElement) {
         sb.append(",");
       }
-      sb.append(
-          getOrderByClausePart(localOrderBy.trim().replace(DalUtil.FIELDSEPARATOR, DalUtil.DOT)));
+      String term = normalizeSortTerm(localOrderBy);
+      boolean fromTab = tabSortTerms != null && tabSortTerms.contains(term);
+      sb.append(fromTab ? resolveOrderByClausePart(term) : getOrderByClausePart(term));
       firstElement = false;
     }
 
@@ -1426,6 +1451,16 @@ public class AdvancedQueryBuilder {
   }
 
   protected String getOrderByClausePart(String orderByParam) {
+    validateSortExpression(orderByParam);
+    return resolveOrderByClausePart(orderByParam);
+  }
+
+  private static String normalizeSortTerm(String term) {
+    return term.trim().replace(DalUtil.FIELDSEPARATOR, DalUtil.DOT);
+  }
+
+  /** Resolves a sort term against the entity without validating it. */
+  String resolveOrderByClausePart(String orderByParam) {
     // Support for one argument functions
     // Supports descending order, both -functionName(param), functionName(param) desc and
     // functionName(param) DESC
@@ -1972,6 +2007,7 @@ public class AdvancedQueryBuilder {
   }
 
   public void addSelectFunctionPart(String function, String field) {
+    validateSummary(function, field);
     if ("count".equals(function)) {
       selectClauseParts.add(function + "(*)");
     } else {
@@ -1998,6 +2034,83 @@ public class AdvancedQueryBuilder {
       // lost later. Refer issue https://issues.openbravo.com/view.php?id=25008
       localField = replaceJoinsWithValue(localField);
       selectClauseParts.add(function + "(" + localField + ")");
+    }
+  }
+
+  /**
+   * Returns the given exists query when it is the product characteristics filter template the
+   * Classic UI builds; any other text is refused.
+   *
+   * @throws OBException
+   *           when the query is not that template
+   */
+  public static String validateExistsQuery(String query) {
+    if (query == null || !EXISTS_TEMPLATE.matcher(query.trim()).matches()) {
+      throw new RefusedQueryException("Refused exists criterion: unsupported existsQuery");
+    }
+    return query;
+  }
+
+  /**
+   * @return true when the value is a property path: identifiers separated by dots, nothing else
+   */
+  public static boolean isPropertyPath(String value) {
+    return value != null && PROPERTY_PATH.matcher(value).matches();
+  }
+
+  /**
+   * Refuses a summary function other than sum/avg/min/max/count, or a field that is not a property
+   * path.
+   */
+  static void validateSummary(String function, String field) {
+    if (!SUMMARY_FUNCTIONS.contains(function) || !isPropertyPath(field)) {
+      throw new RefusedQueryException("Refused summary: unsupported function or field");
+    }
+  }
+
+  /**
+   * Marks the given clause as the tab's own HQL order by clause (AD_Tab.HqlOrderByClause, authored
+   * in the Application Dictionary and relayed by the Classic grid as _orderBy). Its terms skip the
+   * sort allowlist and resolve as they always did; any other term is still validated. Only call it
+   * when {@link #isTabOrderByClause(String, String)} holds for the clause.
+   */
+  public void setTabOrderByClause(String clause) {
+    Set<String> terms = new HashSet<>();
+    if (clause != null) {
+      for (String term : clause.split(",")) {
+        terms.add(normalizeSortTerm(term));
+      }
+    }
+    tabSortTerms = terms;
+  }
+
+  /**
+   * @return true when the order by sent by the client is exactly the HQL order by clause of the
+   *         given tab, so it is Application Dictionary configuration and not client text
+   */
+  public static boolean isTabOrderByClause(String tabId, String orderBy) {
+    if (StringUtils.isBlank(tabId) || StringUtils.isBlank(orderBy)) {
+      return false;
+    }
+    OBContext.setAdminMode(true);
+    try {
+      Tab tab = OBDal.getInstance().get(Tab.class, tabId);
+      return tab != null && orderBy.equals(tab.getHqlorderbyclause());
+    } finally {
+      OBContext.restorePreviousMode();
+    }
+  }
+
+  /**
+   * Refuses a sort token that is not a property path or upper/lower of one, optionally negated or
+   * followed by asc/desc.
+   *
+   * @throws OBException
+   *           when the token has any other shape
+   */
+  public static void validateSortExpression(String orderByParam) {
+    if (orderByParam == null || !SORT_EXPRESSION.matcher(orderByParam).matches()) {
+      throw new RefusedQueryException("Refused sort: unsupported sort expression");
     }
   }
 
