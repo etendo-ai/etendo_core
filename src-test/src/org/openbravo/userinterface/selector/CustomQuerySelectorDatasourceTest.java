@@ -94,6 +94,17 @@ public class CustomQuerySelectorDatasourceTest {
     assertTrue(e.getCause() instanceof OBException);
   }
 
+  /** Stored exists values that are not a JSON array fail with a clear OBException. */
+  @Test
+  public void testMalformedExistsValuesAreRefused() {
+    String[] operatorValue = { AdvancedQueryBuilder.EXISTS_QUERY_KEY, CHARACTERISTICS_EXISTS,
+        "not-json" };
+    InvocationTargetException e = expectThrows(InvocationTargetException.class,
+        () -> invokeGetExistsWhereClause(operatorValue, new ArrayList<>()));
+    assertTrue(String.valueOf(e.getCause()), e.getCause() instanceof OBException);
+    assertEquals("Invalid exists criterion values", e.getCause().getMessage());
+  }
+
   private static JSONObject existsCriterion(String query, String... values) throws Exception {
     JSONObject criterion = new JSONObject();
     criterion.put("operator", AdvancedQueryBuilder.OPERATOR_EXISTS);

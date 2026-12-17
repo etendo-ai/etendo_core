@@ -27,6 +27,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -37,8 +38,10 @@ import org.mockito.MockedStatic;
 import org.objenesis.ObjenesisStd;
 import org.openbravo.base.model.Entity;
 import org.openbravo.base.model.ModelProvider;
+import org.openbravo.base.model.Property;
 import org.openbravo.dal.core.OBContext;
 import org.openbravo.dal.service.OBDal;
+import org.openbravo.model.ad.datamodel.Column;
 import org.openbravo.model.ad.datamodel.Table;
 import org.openbravo.model.ad.ui.Tab;
 import org.openbravo.service.json.JsonConstants;
@@ -129,6 +132,59 @@ public class HQLDataSourceServiceTest {
     assertRefused(parameters);
     parameters.put(JsonConstants.SORTBY_PARAMETER, "documentNo desc");
     assertEquals(" ORDER BY documentNo desc", sortByClause(parameters));
+  }
+
+  /** A non-property _distinct is validated even when _orderBy is the tab's own clause. */
+  @Test
+  public void testDistinctIsValidatedEvenWithTabOrderBy() throws Exception {
+    when(tab.getHqlorderbyclause()).thenReturn(ADD_PAYMENT_ORDER_BY);
+    Map<String, String> parameters = orderByParameters(ADD_PAYMENT_ORDER_BY);
+    parameters.put(JsonConstants.DISTINCT_PARAMETER, "pg_sleep(1)");
+    assertRefused(parameters);
+  }
+
+  /** The leading minus is stripped before validation, so a negated function is still refused. */
+  @Test
+  public void testNegatedFunctionSortIsRefused() throws Exception {
+    Map<String, String> parameters = orderByParameters(null);
+    parameters.remove(JsonConstants.ORDERBY_PARAMETER);
+    parameters.put(JsonConstants.SORTBY_PARAMETER, "-pg_sleep(1)");
+    assertRefused(parameters);
+  }
+
+  /** Every comma-separated term is validated: a valid first term does not let the second in. */
+  @Test
+  public void testSecondSortTermIsValidated() throws Exception {
+    Map<String, String> parameters = orderByParameters(null);
+    parameters.remove(JsonConstants.ORDERBY_PARAMETER);
+    parameters.put(JsonConstants.SORTBY_PARAMETER, "documentNo");
+    assertEquals(" ORDER BY documentNo", sortByClause(parameters));
+    parameters.put(JsonConstants.SORTBY_PARAMETER, "documentNo,pg_sleep(1)");
+    assertRefused(parameters);
+  }
+
+  /** A property-backed sort still resolves to the column alias, its identifier and the id. */
+  @Test
+  public void testPropertySortReturnsTheAliasForm() throws Exception {
+    Entity entity = ModelProvider.getInstance().getEntityByTableId(TABLE_ID);
+    Property property = mock(Property.class);
+    Entity target = mock(Entity.class);
+    Property identifier = mock(Property.class);
+    Column column = mock(Column.class);
+    Table table = OBDal.getInstance().get(Table.class, TABLE_ID);
+    when(entity.getProperty("businessPartner", false)).thenReturn(property);
+    when(property.getColumnId()).thenReturn("COLUMN");
+    when(property.getTargetEntity()).thenReturn(target);
+    when(target.getIdentifierProperties()).thenReturn(Collections.singletonList(identifier));
+    when(identifier.getName()).thenReturn("name");
+    when(OBDal.getInstance().get(Column.class, "COLUMN")).thenReturn(column);
+    when(column.getEntityAlias()).thenReturn("bp");
+    when(table.getEntityAlias()).thenReturn("e");
+
+    Map<String, String> parameters = orderByParameters(null);
+    parameters.remove(JsonConstants.ORDERBY_PARAMETER);
+    parameters.put(JsonConstants.SORTBY_PARAMETER, "-businessPartner");
+    assertEquals(" ORDER BY bp.name desc , e.id", sortByClause(parameters));
   }
 
   private static Map<String, String> orderByParameters(String orderBy) {

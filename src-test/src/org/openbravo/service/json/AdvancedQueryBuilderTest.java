@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -17,6 +18,9 @@ import java.lang.reflect.InvocationTargetException;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 import org.codehaus.jettison.json.JSONArray;
 import org.codehaus.jettison.json.JSONObject;
@@ -27,12 +31,16 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.objenesis.ObjenesisStd;
 import org.openbravo.base.exception.OBException;
+import org.openbravo.base.model.Entity;
+import org.openbravo.base.model.Property;
 import org.openbravo.dal.core.OBContext;
 import org.openbravo.dal.service.OBDal;
 import org.openbravo.model.ad.ui.Tab;
 
 /**
  * Tests for {@link AdvancedQueryBuilder}.
+ *
+ * @covers org.openbravo.service.json.AdvancedQueryBuilder
  */
 @SuppressWarnings({"java:S1448", "java:S112"})
 @RunWith(MockitoJUnitRunner.Silent.class)
@@ -826,6 +834,182 @@ public class AdvancedQueryBuilderTest {
         assertFalse(clause, AdvancedQueryBuilder.isTabOrderByClause(TAB_ID, null));
       }
     }
+  }
+
+  /** Blank ids or clauses never match, and no tab is read for them. */
+  @Test
+  public void testIsTabOrderByClauseRefusesBlankInput() {
+    try (MockedStatic<OBDal> dal = mockStatic(OBDal.class);
+        MockedStatic<OBContext> ctx = mockStatic(OBContext.class)) {
+      for (String blank : new String[] { "", "   ", "\t" }) {
+        assertFalse(AdvancedQueryBuilder.isTabOrderByClause(blank, ACCOUNTING_ORDER_BY));
+        assertFalse(AdvancedQueryBuilder.isTabOrderByClause(TAB_ID, blank));
+      }
+      dal.verifyNoInteractions();
+    }
+  }
+
+  /** A tab without HQL order by clause, or a re-spaced copy of its clause, does not match. */
+  @Test
+  public void testIsTabOrderByClauseRefusesNullTabClauseAndRespacedClause() {
+    try (MockedStatic<OBDal> dal = mockStatic(OBDal.class);
+        MockedStatic<OBContext> ctx = mockStatic(OBContext.class)) {
+      OBDal obDal = mock(OBDal.class);
+      Tab tab = mock(Tab.class);
+      dal.when(OBDal::getInstance).thenReturn(obDal);
+      when(obDal.get(Tab.class, TAB_ID)).thenReturn(tab);
+
+      when(tab.getHqlorderbyclause()).thenReturn(null);
+      assertFalse(AdvancedQueryBuilder.isTabOrderByClause(TAB_ID, ACCOUNTING_ORDER_BY));
+
+      when(tab.getHqlorderbyclause()).thenReturn(ACCOUNTING_ORDER_BY);
+      assertFalse(AdvancedQueryBuilder.isTabOrderByClause(TAB_ID,
+          ACCOUNTING_ORDER_BY.replace(", ", ",")));
+      assertFalse(AdvancedQueryBuilder.isTabOrderByClause(TAB_ID, " " + ACCOUNTING_ORDER_BY));
+    }
+  }
+
+  /** Admin mode is restored even when the tab lookup fails. */
+  @Test
+  public void testIsTabOrderByClauseRestoresModeWhenLookupFails() {
+    try (MockedStatic<OBDal> dal = mockStatic(OBDal.class);
+        MockedStatic<OBContext> ctx = mockStatic(OBContext.class)) {
+      OBDal obDal = mock(OBDal.class);
+      dal.when(OBDal::getInstance).thenReturn(obDal);
+      when(obDal.get(Tab.class, TAB_ID)).thenThrow(new IllegalStateException("db down"));
+
+      expectThrows(IllegalStateException.class,
+          () -> AdvancedQueryBuilder.isTabOrderByClause(TAB_ID, ACCOUNTING_ORDER_BY));
+      ctx.verify(() -> OBContext.setAdminMode(true));
+      ctx.verify(OBContext::restorePreviousMode);
+    }
+  }
+
+  /** The exists values end up as one typed parameter, bound to the alias in the query. */
+  @Test
+  public void testParseExistsCriterionAddsValuesToTypedParameters() throws Exception {
+    setTypedParameters();
+    JSONObject criterion = new JSONObject();
+    criterion.put("operator", "exists");
+    criterion.put("fieldName", "product");
+    criterion.put("existsQuery", String.format(CHARACTERISTICS_EXISTS, "e.product"));
+    criterion.put("value", new JSONArray().put("A1").put("B2"));
+    String clause = invokeParseSingleClause(criterion);
+    assertTrue(clause, clause.contains("in (:alias_0)"));
+    assertEquals(java.util.Collections.singletonList(java.util.Arrays.asList("A1", "B2")),
+        typedParameters());
+  }
+
+  /** An exists criterion without existsQuery is refused, not failed with a JSONException. */
+  @Test
+  public void testParseExistsCriterionWithoutQueryIsRefused() throws Exception {
+    setTypedParameters();
+    JSONObject criterion = new JSONObject();
+    criterion.put("operator", "exists");
+    criterion.put("fieldName", "product");
+    criterion.put("value", new JSONArray().put("A1"));
+    InvocationTargetException e = expectThrows(InvocationTargetException.class,
+        () -> invokeParseSingleClause(criterion));
+    assertTrue(String.valueOf(e.getCause()), e.getCause() instanceof RefusedQueryException);
+  }
+
+  /**
+   * The value of a *Field operator is a property path too: trailing HQL is refused, both as a
+   * single clause and inside a structured one, while a plain path still builds the comparison.
+   */
+  @Test
+  public void testFieldOperatorValueWithTrailingHqlIsRefused() throws Exception {
+    setTypedParameters();
+    preparePathBuilder();
+    Property documentNo = primitiveProperty("documentNo");
+    try (MockedStatic<JsonUtils> json = mockStatic(JsonUtils.class)) {
+      json.when(() -> JsonUtils.getPropertiesOnPath(any(), anyString()))
+          .thenAnswer(inv -> new java.util.ArrayList<>(Collections.singletonList(documentNo)));
+
+      assertEquals("e.documentNo = e.businessPartner.name",
+          invokeParseSingleClause(fieldCriterion("businessPartner.name")));
+
+      for (String operator : new String[] { "equalsField", "notEqualField",
+          "greaterOrEqualField" }) {
+        JSONObject criterion = fieldCriterion("businessPartner.name) or (1=1");
+        criterion.put("operator", operator);
+        InvocationTargetException single = expectThrows(operator,
+            InvocationTargetException.class, () -> invokeParseSingleClause(criterion));
+        assertTrue(operator, single.getCause() instanceof RefusedQueryException);
+
+        InvocationTargetException structured = expectThrows(operator,
+            InvocationTargetException.class,
+            () -> invokeParseStructuredClause(new JSONArray().put(criterion)));
+        assertTrue(operator, structured.getCause() instanceof RefusedQueryException);
+      }
+    }
+  }
+
+  /** The field names Classic sends keep resolving after the property path gate. */
+  @Test
+  public void testBuildFieldClauseKeepsLegitimateFieldNames() throws Exception {
+    preparePathBuilder();
+    Property id = primitiveProperty("id");
+    Property name = primitiveProperty("name");
+    when(name.isMandatory()).thenReturn(true);
+    when(name.isTextualType()).thenReturn(true);
+    Entity bpEntity = mock(Entity.class);
+    when(name.getEntity()).thenReturn(bpEntity);
+    when(bpEntity.getIdentifierProperties()).thenReturn(Collections.singletonList(name));
+    Property businessPartner = mock(Property.class);
+
+    assertEquals("e.id", invokeBuildFieldClause(Collections.singletonList(id), id, "id"));
+    assertEquals("e.businessPartner.name", invokeBuildFieldClause(
+        Arrays.asList(businessPartner, name), name, "businessPartner.name"));
+    assertEquals("(e.name)",
+        invokeBuildFieldClause(Collections.singletonList(name), name, "_identifier"));
+    assertEquals("(e.businessPartner.name)", invokeBuildFieldClause(
+        Arrays.asList(businessPartner, name), name, "businessPartner$_identifier"));
+  }
+
+  private static JSONObject fieldCriterion(String value) throws Exception {
+    JSONObject criterion = new JSONObject();
+    criterion.put("operator", "equalsField");
+    criterion.put("fieldName", "documentNo");
+    criterion.put("value", value);
+    return criterion;
+  }
+
+  private static Property primitiveProperty(String propertyName) {
+    Property property = mock(Property.class);
+    when(property.getName()).thenReturn(propertyName);
+    when(property.isPrimitive()).thenReturn(true);
+    return property;
+  }
+
+  /** Main alias "e", no joins: resolved paths read as e.&lt;path&gt;. */
+  private void preparePathBuilder() throws Exception {
+    instance.setMainAlias("e");
+    instance.preventCreatingJoinsInWhereClause(true);
+    Field joins = AdvancedQueryBuilder.class.getDeclaredField("joinDefinitions");
+    joins.setAccessible(true);
+    joins.set(instance, new java.util.ArrayList<>());
+  }
+
+  private String invokeBuildFieldClause(List<Property> properties, Property property,
+      String fieldName) throws Exception {
+    Method method = AdvancedQueryBuilder.class.getDeclaredMethod("buildFieldClause", List.class,
+        Property.class, String.class, String.class);
+    method.setAccessible(true);
+    return (String) method.invoke(instance, properties, property, fieldName, EQUALS);
+  }
+
+  private String invokeParseStructuredClause(JSONArray clauses) throws Exception {
+    Method method = AdvancedQueryBuilder.class.getDeclaredMethod("parseStructuredClause",
+        JSONArray.class, String.class);
+    method.setAccessible(true);
+    return (String) method.invoke(instance, clauses, "and");
+  }
+
+  private Object typedParameters() throws Exception {
+    Field typedParamsField = AdvancedQueryBuilder.class.getDeclaredField("typedParameters");
+    typedParamsField.setAccessible(true);
+    return typedParamsField.get(instance);
   }
 
   /** A builder whose term resolution is stubbed, so only the validation gate is exercised. */
