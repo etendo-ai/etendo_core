@@ -29,7 +29,7 @@ on:
         required: false
         default: main
       modules_branch:
-        description: Rama de los módulos (por defecto epic/ETP-3504, si no existe main)
+        description: Rama de los módulos (por defecto main)
         required: false
       plugin_branch:
         description: Rama de com.etendoerp.gradleplugin
