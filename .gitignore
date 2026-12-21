@@ -96,3 +96,7 @@ target
 /config/backup.properties
 /config/redisson-config.yaml
 /volumes
+
+# Python bytecode from the pipeline scripts
+__pycache__/
+*.pyc

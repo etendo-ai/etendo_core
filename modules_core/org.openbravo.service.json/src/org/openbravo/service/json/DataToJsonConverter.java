@@ -73,7 +73,8 @@ public class DataToJsonConverter {
   private final SimpleDateFormat xmlDateTimeFormat = JsonUtils.createDateTimeFormat();
   private final SimpleDateFormat jsTimeFormat = JsonUtils.createJSTimeFormat();
   // private final static SimpleDateFormat xmlTimeFormat = JsonUtils.createTimeFormat();
-  private final static SimpleDateFormat xmlTimeFormatWithoutMTOffset = JsonUtils
+  // Per instance like the formats above: a static SimpleDateFormat is shared across threads.
+  private final SimpleDateFormat xmlTimeFormatWithoutMTOffset = JsonUtils
       .createTimeFormatWithoutGMTOffset();
 
   // additional properties to return as a flat list

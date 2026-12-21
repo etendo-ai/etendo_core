@@ -204,7 +204,7 @@ public class JdbcExternalConnectionPool extends ExternalConnectionPool {
 
     if ("POSTGRE".equals(rbdms)) {
       String connectionURL = obUrl + "/" + sid;
-      connectionURL += (connectionURL.contains("?") ? "&" : "?") + "ApplicationName=openbravo";
+      connectionURL += (connectionURL.contains("?") ? "&" : "?") + "ApplicationName=etendo";
       poolProperties.setUrl(connectionURL);
     } else {
       poolProperties.setUrl(obUrl);
