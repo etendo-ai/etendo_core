@@ -41,6 +41,7 @@ import org.openbravo.client.kernel.CSSMinifier;
 import org.openbravo.client.kernel.KernelUtilsIntegrationTest;
 import org.openbravo.client.application.report.ReportingUtilsIntegrationTest;
 import org.openbravo.service.json.DefaultJsonDataServiceIntegrationTest;
+import org.openbravo.service.json.JsonToDataConverterConcurrencyTest;
 import org.openbravo.erpCommon.businessUtility.InitialSetupUtilityClientNameIntegrationTest;
 import org.openbravo.erpCommon.utility.DimensionDisplayUtilityIntegrationTest;
 import org.openbravo.erpCommon.utility.OBCurrencyUtilsIntegrationTest;
@@ -497,6 +498,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
     KernelUtilsIntegrationTest.class,
     ReportingUtilsIntegrationTest.class,
     DefaultJsonDataServiceIntegrationTest.class,
+    JsonToDataConverterConcurrencyTest.class,
 
     // Email
     BPContactEmailSelectorTest.class,

@@ -227,6 +227,7 @@ MANTENER;org.openbravo.scheduling.quartz.OpenbravoPostgreJDBCDelegateTest;Schedu
 MANTENER;org.openbravo.scheduling.trigger.MisfirePolicyTest;Scheduler Quartz: Etendo importa OBScheduler x8, ProcessBundle x33, DalBaseProcess x22
 MANTENER;org.openbravo.scheduling.trigger.TriggerProviderTest;Scheduler Quartz: Etendo importa OBScheduler x8, ProcessBundle x33, DalBaseProcess x22
 MANTENER;org.openbravo.service.json.DefaultJsonDataServiceIntegrationTest;NeoCrudHandler/NeoBatchJsonDataService usan DefaultJsonDataService, DataToJsonConverter, JsonToDataConverter y AdvancedQueryBuilder en proceso
+MANTENER;org.openbravo.service.json.JsonToDataConverterConcurrencyTest;Guarda el arreglo de ETP-6713: el chequeo del token updated de setData no debe dar OBJSON_StaleDate falsos con escrituras concurrentes (NeoCrudHandler lo usa en proceso)
 MANTENER;org.openbravo.test.accounting.PostDocumentTest;Motor contable usado en proceso por Etendo: schemaforge/handlers/DocumentPostingService.java llama AcctServer.get(...).post y ResetAccounting, AcctServerProcess contabiliza en background
 MANTENER;org.openbravo.test.accounting.PostedNoDocConfigTest;Motor contable usado en proceso por Etendo: schemaforge/handlers/DocumentPostingService.java llama AcctServer.get(...).post y ResetAccounting, AcctServerProcess contabiliza en background
 MANTENER;org.openbravo.test.accounting.RecordID2Test;Motor contable usado en proceso por Etendo: schemaforge/handlers/DocumentPostingService.java llama AcctServer.get(...).post y ResetAccounting, AcctServerProcess contabiliza en background
