@@ -221,6 +221,19 @@
     <Parameter name="keyId"/>
     <Parameter name="whereclause" optional="true" type="replace" after="? " text="AND 1=1"/>
   </SqlMethod>
+  <SqlMethod name="existsLinks" type="preparedStatement" return="String" default="N">
+    <SqlMethodComment>Same as countLinks but only checks whether there is at least one row</SqlMethodComment>
+    <Sql>
+      <![CDATA[
+        SELECT (CASE WHEN EXISTS (SELECT 1 FROM AD_WINDOW WHERE AD_WINDOW_ID = ? AND 1=1) THEN 'Y' ELSE 'N' END) AS ID
+        FROM DUAL
+      ]]>
+    </Sql>
+    <Parameter name="tablename" optional="true" type="replace" after="FROM " text="AD_WINDOW"/>
+    <Parameter name="columnname" optional="true" type="replace" after="WHERE " text="AD_WINDOW_ID"/>
+    <Parameter name="keyId"/>
+    <Parameter name="whereclause" optional="true" type="replace" after="? " text="AND 1=1"/>
+  </SqlMethod>
   <SqlMethod name="parentTabTableName" type="preparedStatement" return="multiple">
     <SqlMethodComment></SqlMethodComment>
     <Sql>
