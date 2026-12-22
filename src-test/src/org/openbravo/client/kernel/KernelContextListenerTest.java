@@ -21,16 +21,20 @@ package org.openbravo.client.kernel;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 
 import javax.servlet.ServletContextEvent;
 
 import org.junit.After;
 import org.junit.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.objenesis.ObjenesisStd;
 import org.openbravo.base.weld.WeldUtils;
+import org.openbravo.dal.core.DalThreadCleaner;
 import org.openbravo.dal.core.OBContext;
+import org.openbravo.dal.service.OBDal;
 
 /** Tests for {@link KernelContextListener}. */
 public class KernelContextListenerTest {
@@ -53,7 +57,9 @@ public class KernelContextListenerTest {
       OBContext.setAdminMode();
       return null;
     }).when(initializer).initialize();
-    try (MockedStatic<WeldUtils> weld = Mockito.mockStatic(WeldUtils.class)) {
+    try (MockedStatic<WeldUtils> weld = Mockito.mockStatic(WeldUtils.class);
+        MockedStatic<OBDal> obDal = Mockito.mockStatic(OBDal.class)) {
+      obDal.when(OBDal::getInstance).thenReturn(Mockito.mock(OBDal.class));
       weld.when(() -> WeldUtils.getInstanceFromStaticBeanManager(KernelInitializer.class))
           .thenReturn(initializer);
       new KernelContextListener().contextInitialized((ServletContextEvent) null);
@@ -61,5 +67,50 @@ public class KernelContextListenerTest {
     assertNull(OBContext.getOBContext());
     OBContext.setOBContext(new ObjenesisStd().newInstance(OBContext.class));
     assertFalse(OBContext.getOBContext().isInAdministratorMode());
+  }
+
+  /** Work left pending by the initializers is committed before the thread cleanup rolls back. */
+  @Test
+  public void successfulInitializeCommitsBeforeCleanup() {
+    KernelInitializer initializer = Mockito.mock(KernelInitializer.class);
+    OBDal dal = Mockito.mock(OBDal.class);
+    DalThreadCleaner cleaner = Mockito.mock(DalThreadCleaner.class);
+    try (MockedStatic<WeldUtils> weld = Mockito.mockStatic(WeldUtils.class);
+        MockedStatic<OBDal> obDal = Mockito.mockStatic(OBDal.class);
+        MockedStatic<DalThreadCleaner> threadCleaner = Mockito
+            .mockStatic(DalThreadCleaner.class)) {
+      weld.when(() -> WeldUtils.getInstanceFromStaticBeanManager(KernelInitializer.class))
+          .thenReturn(initializer);
+      obDal.when(OBDal::getInstance).thenReturn(dal);
+      threadCleaner.when(DalThreadCleaner::getInstance).thenReturn(cleaner);
+      new KernelContextListener().contextInitialized((ServletContextEvent) null);
+    }
+    InOrder order = Mockito.inOrder(initializer, dal, cleaner);
+    order.verify(initializer).initialize();
+    order.verify(dal).commitAndClose();
+    order.verify(cleaner).cleanLifecycleThread();
+  }
+
+  /** A failing initialization is not committed, the thread cleanup rolls it back. */
+  @Test
+  public void failedInitializeDoesNotCommit() {
+    KernelInitializer initializer = Mockito.mock(KernelInitializer.class);
+    Mockito.doThrow(new IllegalStateException()).when(initializer).initialize();
+    OBDal dal = Mockito.mock(OBDal.class);
+    DalThreadCleaner cleaner = Mockito.mock(DalThreadCleaner.class);
+    try (MockedStatic<WeldUtils> weld = Mockito.mockStatic(WeldUtils.class);
+        MockedStatic<OBDal> obDal = Mockito.mockStatic(OBDal.class);
+        MockedStatic<DalThreadCleaner> threadCleaner = Mockito
+            .mockStatic(DalThreadCleaner.class)) {
+      weld.when(() -> WeldUtils.getInstanceFromStaticBeanManager(KernelInitializer.class))
+          .thenReturn(initializer);
+      obDal.when(OBDal::getInstance).thenReturn(dal);
+      threadCleaner.when(DalThreadCleaner::getInstance).thenReturn(cleaner);
+      KernelContextListener listener = new KernelContextListener();
+      assertThrows(IllegalStateException.class,
+          () -> listener.contextInitialized((ServletContextEvent) null));
+    }
+    Mockito.verify(dal, Mockito.never()).commitAndClose();
+    Mockito.verify(cleaner).cleanLifecycleThread();
   }
 }

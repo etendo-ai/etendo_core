@@ -24,6 +24,7 @@ import javax.servlet.ServletContextListener;
 
 import org.openbravo.base.weld.WeldUtils;
 import org.openbravo.dal.core.DalThreadCleaner;
+import org.openbravo.dal.service.OBDal;
 
 /**
  * Initializes the kernel layer in a servlet environment.
@@ -38,6 +39,9 @@ public class KernelContextListener implements ServletContextListener {
   public void contextInitialized(ServletContextEvent event) {
     try {
       WeldUtils.getInstanceFromStaticBeanManager(KernelInitializer.class).initialize();
+      // persist what the initializers wrote, the cleanup below rolls back open transactions
+      // (no-op if there is no open session)
+      OBDal.getInstance().commitAndClose();
     } finally {
       // initializers use the DAL in the container thread, do not leave its state in it
       DalThreadCleaner.getInstance().cleanLifecycleThread();
