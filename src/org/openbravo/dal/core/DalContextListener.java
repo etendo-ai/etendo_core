@@ -64,6 +64,15 @@ public class DalContextListener implements ServletContextListener {
    */
   @Override
   public void contextInitialized(ServletContextEvent event) {
+    try {
+      initializeContext(event);
+    } finally {
+      // the thread running this callback outlives the application, do not leave DAL state in it
+      DalThreadCleaner.getInstance().cleanLifecycleThread();
+    }
+  }
+
+  private void initializeContext(ServletContextEvent event) {
     // this allows the sessionfactory controller to use jndi
     SessionFactoryController.setRunningInWebContainer(true);
 
@@ -96,7 +105,15 @@ public class DalContextListener implements ServletContextListener {
 
   @Override
   public void contextDestroyed(ServletContextEvent event) {
-    ModelProvider.setInstance(null);
-    SessionFactoryController.setInstance(null);
+    // Remove the DAL ThreadLocals (SessionHandler, OBContext) of the thread stopping the
+    // application, otherwise the container reports them as leaks. This runs before the providers
+    // are reset so open sessions can still be rolled back.
+    // follow-up: Clear Sentry ThreadLocal scope on webapp shutdown
+    try {
+      DalThreadCleaner.getInstance().cleanLifecycleThread();
+    } finally {
+      ModelProvider.setInstance(null);
+      SessionFactoryController.setInstance(null);
+    }
   }
 }
