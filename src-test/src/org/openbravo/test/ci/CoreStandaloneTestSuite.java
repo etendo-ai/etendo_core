@@ -185,6 +185,7 @@ import org.junit.platform.suite.api.Suite;
     org.openbravo.scheduling.GroupInfoTest.class,
     org.openbravo.scheduling.JobDetailProviderTest.class,
     org.openbravo.scheduling.ProcessMonitorTest.class,
+    org.openbravo.service.system.SystemServiceRemoveScheduledJobsTest.class,
     org.openbravo.scheduling.OBSchedulerTest.class,
     org.openbravo.erpCommon.utility.OBCurrencyUtilsIntegrationTest.class,
     org.openbravo.erpCommon.utility.DimensionDisplayUtilityIntegrationTest.class,
