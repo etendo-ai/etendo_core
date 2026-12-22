@@ -21,7 +21,7 @@ package org.openbravo.client.kernel;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.fail;
 
 import javax.servlet.ServletContextEvent;
 
@@ -107,8 +107,12 @@ public class KernelContextListenerTest {
       obDal.when(OBDal::getInstance).thenReturn(dal);
       threadCleaner.when(DalThreadCleaner::getInstance).thenReturn(cleaner);
       KernelContextListener listener = new KernelContextListener();
-      assertThrows(IllegalStateException.class,
-          () -> listener.contextInitialized((ServletContextEvent) null));
+      try {
+        listener.contextInitialized((ServletContextEvent) null);
+        fail("Expected IllegalStateException");
+      } catch (IllegalStateException expected) {
+        // The initializer failure is propagated to the container
+      }
     }
     Mockito.verify(dal, Mockito.never()).commitAndClose();
     Mockito.verify(cleaner).cleanLifecycleThread();
