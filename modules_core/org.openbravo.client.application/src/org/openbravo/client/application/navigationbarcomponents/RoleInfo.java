@@ -132,6 +132,7 @@ public class RoleInfo {
         .setParameter("clientId", clientId);
     for (Object[] entry : orgWarehouses.list()) {
       RoleWarehouseInfo warehouseInfo = new RoleWarehouseInfo(entry);
+      // follow-up: Cache natural trees in RoleInfo.getOrganizationWarehouses
       for (Map.Entry<String, List<RoleWarehouseInfo>> ow : organizationWarehouses.entrySet()) {
         Set<String> naturalTree = getOrganizationStructureProvider().getNaturalTree(ow.getKey());
         if (naturalTree.contains(warehouseInfo.getWarehouseOrganizationId())) {

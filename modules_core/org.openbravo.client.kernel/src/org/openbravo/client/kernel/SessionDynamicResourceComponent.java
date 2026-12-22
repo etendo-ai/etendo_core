@@ -19,7 +19,11 @@
 package org.openbravo.client.kernel;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 
 import javax.enterprise.inject.Any;
 import javax.enterprise.inject.Instance;
@@ -27,16 +31,30 @@ import javax.inject.Inject;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.openbravo.base.session.OBPropertiesProvider;
 import org.openbravo.model.ad.module.Module;
 
 /**
  * This class generates other components called session dynamic resources. This kind of resources
  * are loaded before the javascript content used in the application and they are provided by those
  * classes extending the {@link SessionDynamicTemplateComponent} class.
+ * <p>
+ * When the whole generation takes at least the number of milliseconds set in the
+ * {@value #SLOW_THRESHOLD_PROPERTY} Openbravo.properties property (default
+ * {@value #DEFAULT_SLOW_THRESHOLD_MS}), a single WARN line is logged with the time spent in each
+ * component (slowest first) and whether it is the first generation since the JVM started, e.g.
+ * <code>ApplicationMenu=12000 ms, Labels=250 ms, UserInfo=60 ms</code>.
  */
 public class SessionDynamicResourceComponent extends BaseComponent {
 
   private static final Logger log = LogManager.getLogger();
+
+  static final String SLOW_THRESHOLD_PROPERTY = "session.dynamic.slow.threshold.ms";
+  static final long DEFAULT_SLOW_THRESHOLD_MS = 5000;
+
+  // true until the first generation since the JVM started has been reported
+  // follow-up: Warm up session dynamic caches at startup
+  private static final AtomicBoolean FIRST_GENERATION = new AtomicBoolean(true);
 
   @Inject
   @Any
@@ -45,14 +63,62 @@ public class SessionDynamicResourceComponent extends BaseComponent {
   @Override
   public String generate() {
     StringBuilder result = new StringBuilder();
+    Map<String, Long> timings = new LinkedHashMap<>();
+    long start = System.nanoTime();
     for (SessionDynamicTemplateComponent component : getSortedComponentList()) {
       component.setParameters(getParameters());
-      long t = System.currentTimeMillis();
+      long t = System.nanoTime();
       result.append(component.generate());
+      long componentMs = (System.nanoTime() - t) / 1_000_000;
+      timings.put(component.getId(), componentMs);
       log.debug("Generation of session dynamic resource {} took {} ms", component.getId(),
-          System.currentTimeMillis() - t);
+          componentMs);
     }
+    reportGeneration((System.nanoTime() - start) / 1_000_000, timings);
     return escapeInvalidJSCharacters(result.toString());
+  }
+
+  /**
+   * Logs a WARN with the time spent in each component if the total generation time reaches the
+   * configured threshold. The message contains no user, role, organization or client data.
+   */
+  void reportGeneration(long totalMs, Map<String, Long> timings) {
+    boolean firstGeneration = FIRST_GENERATION.getAndSet(false);
+    long threshold = getSlowGenerationThresholdMs();
+    if (totalMs < threshold) {
+      return;
+    }
+    String breakdown = timings.entrySet()
+        .stream()
+        .sorted(Map.Entry.<String, Long> comparingByValue().reversed())
+        .map(e -> e.getKey() + "=" + e.getValue() + " ms")
+        .collect(Collectors.joining(", "));
+    log.warn("Session dynamic resources took {} ms (threshold {} ms, firstGeneration={}): {}",
+        totalMs, threshold, firstGeneration, breakdown);
+  }
+
+  /**
+   * Reads the slow generation threshold on every call so it can be changed at runtime. A missing,
+   * non-numeric or negative value falls back to the default.
+   */
+  long getSlowGenerationThresholdMs() {
+    String value = OBPropertiesProvider.getInstance()
+        .getOpenbravoProperties()
+        .getProperty(SLOW_THRESHOLD_PROPERTY);
+    if (value == null) {
+      return DEFAULT_SLOW_THRESHOLD_MS;
+    }
+    try {
+      long threshold = Long.parseLong(value.trim());
+      return threshold >= 0 ? threshold : DEFAULT_SLOW_THRESHOLD_MS;
+    } catch (NumberFormatException e) {
+      return DEFAULT_SLOW_THRESHOLD_MS;
+    }
+  }
+
+  /** Test-only hook: marks the next report as the first generation of the JVM. */
+  static void resetFirstGeneration() {
+    FIRST_GENERATION.set(true);
   }
 
   @Override
