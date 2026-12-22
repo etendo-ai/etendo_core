@@ -2316,10 +2316,17 @@ public class Utility {
    *          The contents of the image
    * @return An Long array with two elements (width, height)
    * @throws IOException
+   *           if the contents are missing or cannot be decoded as an image
    */
   public static Long[] computeImageSize(byte[] bytea) throws IOException {
+    if (bytea == null || bytea.length == 0) {
+      throw new IOException("Image has no binary data");
+    }
     ByteArrayInputStream bis = new ByteArrayInputStream(bytea);
     BufferedImage rImage = ImageIO.read(bis);
+    if (rImage == null) {
+      throw new IOException("Unsupported or unreadable image format");
+    }
     Long[] size = new Long[2];
     size[0] = Long.valueOf(rImage.getWidth());
     size[1] = Long.valueOf(rImage.getHeight());
