@@ -79,6 +79,7 @@ import org.junit.platform.suite.api.Suite;
     org.openbravo.test.system.SystemServiceTest.class,
     org.openbravo.test.system.SystemValidatorTest.class,
     org.openbravo.test.system.ErrorTextParserTest.class,
+    org.openbravo.database.SessionInfoAuditContextTest.class,
     org.openbravo.test.system.ErrorTextParserIntegrationTest.class,
     org.openbravo.erpCommon.businessUtility.InitialSetupUtilityClientNameIntegrationTest.class,
     org.openbravo.test.system.TestInfrastructure.class,
