@@ -40,8 +40,10 @@ import org.openbravo.client.application.test.event.PersistanceObserver;
 import org.openbravo.client.kernel.CSSMinifier;
 import org.openbravo.client.kernel.KernelUtilsIntegrationTest;
 import org.openbravo.client.application.report.ReportingUtilsIntegrationTest;
+import org.openbravo.database.SessionInfoTest;
 import org.openbravo.service.json.DefaultJsonDataServiceIntegrationTest;
 import org.openbravo.service.system.SystemServiceRemoveScheduledJobsTest;
+import org.openbravo.service.json.DefaultJsonDataServiceLoggingTest;
 import org.openbravo.erpCommon.businessUtility.InitialSetupUtilityClientNameIntegrationTest;
 import org.openbravo.erpCommon.utility.DimensionDisplayUtilityIntegrationTest;
 import org.openbravo.erpCommon.utility.OBCurrencyUtilsIntegrationTest;
@@ -168,6 +170,7 @@ import org.openbravo.test.stockValuationReport.ReportValuationStockTest;
 import org.openbravo.test.system.CryptoUtilities;
 import org.openbravo.test.system.ErrorTextParserIntegrationTest;
 import org.openbravo.test.system.ErrorTextParserTest;
+import org.openbravo.database.SessionInfoAuditContextTest;
 import org.openbravo.test.system.ImportEntryBuilderTest;
 import org.openbravo.test.system.ImportEntrySizeTest;
 import org.openbravo.test.system.Issue29934Test;
@@ -314,6 +317,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
     SystemServiceTest.class, //
     SystemValidatorTest.class, //
     ErrorTextParserTest.class, //
+    SessionInfoAuditContextTest.class, //
     ErrorTextParserIntegrationTest.class, //
     InitialSetupUtilityClientNameIntegrationTest.class, //
     TestInfrastructure.class, //
@@ -470,6 +474,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
     JobDetailProviderTest.class, //
     ProcessMonitorTest.class, //
     SystemServiceRemoveScheduledJobsTest.class, //
+    SessionInfoTest.class, //
     OBSchedulerTest.class, //
 
     // ReportTaxPaymentJR
@@ -499,6 +504,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
     KernelUtilsIntegrationTest.class,
     ReportingUtilsIntegrationTest.class,
     DefaultJsonDataServiceIntegrationTest.class,
+    DefaultJsonDataServiceLoggingTest.class,
 
     // Email
     BPContactEmailSelectorTest.class,

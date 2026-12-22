@@ -32,6 +32,7 @@ import org.apache.logging.log4j.Logger;
  * 
  */
 public class SessionInfo {
+  private static final String TRANSACTION_ABORTED_SQLSTATE = "25P02";
   private static final String JDBC_CONNECTION_POOL_CLASS_NAME = "org.openbravo.apachejdbcconnectionpool.JdbcExternalConnectionPool";
 
   private static final Logger log4j = LogManager.getLogger();
@@ -89,17 +90,85 @@ public class SessionInfo {
     queryProfile.set(null);
     auditThisThread.set(true);
     // if there is an open connection associated to get current request, close it
+    unbindAndCloseSessionConnection();
+  }
+
+  private static void unbindAndCloseSessionConnection() {
     Connection conn = sessionConnection.get();
+    sessionConnection.set(null);
+    closeQuietly(conn);
+  }
+
+  /**
+   * Closes the connection bound to the current thread (if any) and unbinds it, without resetting
+   * the rest of the session information of the thread. The ThreadLocal is always cleared, even if
+   * closing the connection fails.
+   */
+  public static void discardSessionConnection() {
+    unbindAndCloseSessionConnection();
+    // the next connection bound to this thread must get the context info (audit user) saved
+    changedInfo.set(true);
+  }
+
+  /**
+   * Discards the connection bound to the current thread if it is closed or not valid anymore (see
+   * {@link Connection#isValid(int)}). The rest of the session information of the thread is kept.
+   *
+   * @param timeoutSeconds
+   *          seconds to wait for the validation
+   * @return true if a connection was discarded
+   */
+  public static boolean discardSessionConnectionIfInvalid(int timeoutSeconds) {
+    Connection conn = sessionConnection.get();
+    if (conn == null) {
+      return false;
+    }
+    boolean valid;
     try {
-      if (conn != null && !conn.isClosed()) {
-        log4j.debug("Close session's connection");
-        conn.setAutoCommit(true);
-        conn.close();
+      valid = !conn.isClosed() && conn.isValid(timeoutSeconds);
+    } catch (SQLException e) {
+      log4j.debug("Error validating session connection", e);
+      valid = false;
+    }
+    if (valid) {
+      return false;
+    }
+    log4j.warn("Discarding invalid session connection bound to thread {}",
+        Thread.currentThread().getName());
+    discardSessionConnection();
+    return true;
+  }
+
+  private static void closeQuietly(Connection conn) {
+    if (conn == null) {
+      return;
+    }
+    try {
+      if (conn.isClosed()) {
+        return;
       }
     } catch (SQLException e) {
-      log4j.error("Error closing sessionConnection", e);
+      // considered broken, still try to close it
+      log4j.debug("isClosed failure", e);
     }
-    sessionConnection.set(null);
+    log4j.debug("Close session's connection");
+    try {
+      conn.setAutoCommit(true);
+    } catch (SQLException e) {
+      log4j.warn("Could not reset autocommit on session connection: {}", e.getMessage());
+      log4j.debug("setAutoCommit failure", e);
+    } finally {
+      closeConnection(conn);
+    }
+  }
+
+  private static void closeConnection(Connection conn) {
+    try {
+      conn.close();
+    } catch (SQLException e) {
+      log4j.warn("Could not close session connection: {}", e.getMessage());
+      log4j.debug("close failure", e);
+    }
   }
 
   /**
@@ -222,6 +291,9 @@ public class SessionInfo {
    *          The connection where the session information will be stored in, note it must be the
    *          same one performing DB modifications so audit trail triggers can retrieve the session
    *          information.
+   *          <p>
+   *          Failures are logged and never propagated. A failure caused by an already aborted
+   *          transaction is logged as a warning.
    */
   public static void saveContextInfoIntoDB(Connection conn) {
     if (!isAuditActive) {
@@ -262,12 +334,33 @@ public class SessionInfo {
         // this method is invoked only once.
         changedInfo.set(false);
       }
+    } catch (SQLException e) {
+      if (TRANSACTION_ABORTED_SQLSTATE.equals(e.getSQLState())) {
+        // follow-up: ReactivatePaymentHandler keeps using the DAL session after a failed flush
+        // follow-up: Identify the statement that aborts the scheduled process transaction before
+        // the audit save
+        // The failing statement is a consequence of a previous error on the same transaction (e.g.
+        // callers that reuse an aborted DAL session), which is reported by whoever caused it.
+        log4j.warn(
+            "Audit info not saved, the transaction was already aborted by a previous error ({})",
+            describeAuditContext());
+        log4j.debug("Audit info not saved", e);
+      } else {
+        log4j.error("Error setting audit info ({}, sqlState={})", describeAuditContext(),
+            e.getSQLState(), e);
+      }
     } catch (Exception e) {
-      log4j.error("Error setting audit info", e);
+      log4j.error("Error setting audit info ({})", describeAuditContext(), e);
     } finally {
       releasePreparedStatement(psCleanUp);
       releasePreparedStatement(psInsert);
     }
+  }
+
+  /** Describes the audit context of the current thread for log messages. Never throws. */
+  private static String describeAuditContext() {
+    return "thread=" + Thread.currentThread().getName() + ", user=" + userId.get()
+        + ", processType=" + processType.get() + ", processId=" + processId.get();
   }
 
   /**

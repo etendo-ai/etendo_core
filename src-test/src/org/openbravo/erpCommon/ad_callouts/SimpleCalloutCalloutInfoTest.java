@@ -28,12 +28,20 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Constructor;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.servlet.ServletException;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.codehaus.jettison.json.JSONArray;
 import org.codehaus.jettison.json.JSONObject;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -302,6 +310,105 @@ public class SimpleCalloutCalloutInfoTest {
     void testOverloadWithoutFilter() {
       when(vars.getStringParameter("inpcode", (RequestFilter) null)).thenReturn("ABC");
       assertEquals("ABC", info.getStringParameter("inpcode"));
+    }
+  }
+
+  // ── getStringParameter on results without classicValue ───────────────
+
+  @Nested
+  @DisplayName("getStringParameter on results without classicValue")
+  class GetStringParameterWithoutClassicValueTests {
+
+    private org.apache.logging.log4j.core.Logger calloutLogger;
+    private Level originalLevel;
+    private final List<LogEvent> errors = new ArrayList<>();
+    private AbstractAppender appender;
+
+    @BeforeEach
+    void attachAppender() {
+      calloutLogger = (org.apache.logging.log4j.core.Logger) LogManager
+          .getLogger(SimpleCallout.class);
+      originalLevel = calloutLogger.getLevel();
+      appender = new AbstractAppender("etp6651-capture", null, null, true, Property.EMPTY_ARRAY) {
+        @Override
+        public void append(LogEvent event) {
+          if (event.getLevel().isMoreSpecificThan(Level.ERROR)) {
+            errors.add(event.toImmutable());
+          }
+        }
+      };
+      appender.start();
+      calloutLogger.addAppender(appender);
+      calloutLogger.setLevel(Level.ERROR);
+    }
+
+    @AfterEach
+    void detachAppender() {
+      calloutLogger.removeAppender(appender);
+      appender.stop();
+      calloutLogger.setLevel(originalLevel);
+    }
+
+    @Test
+    void nullStringResultReadsAsEmptyWithoutError() {
+      info.addResult(INP_FIELD, (String) null);
+      assertEquals("", info.getStringParameter(INP_FIELD));
+      assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void nullObjectResultReadsAsEmptyWithoutError() {
+      info.addResult(INP_FIELD, (Object) null);
+      assertEquals("", info.getStringParameter(INP_FIELD));
+      assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void nullLiteralResultReadsAsEmptyWithoutError() {
+      info.addResult(INP_FIELD, (Object) "null");
+      assertEquals("", info.getStringParameter(INP_FIELD));
+      assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void comboWithoutSelectionReadsAsEmptyWithoutError() {
+      info.addSelect(INP_COMBO);
+      info.addSelectResult("id1", OPTION_A);
+      info.endSelect();
+      assertEquals("", info.getStringParameter(INP_COMBO));
+      assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void emptyComboReadsAsEmptyWithoutError() {
+      info.addSelect(INP_COMBO);
+      info.endSelect();
+      assertEquals("", info.getStringParameter(INP_COMBO));
+      assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void nullResultDoesNotFallBackToRequest() {
+      when(vars.getStringParameter(INP_FIELD, (RequestFilter) null)).thenReturn("fromRequest");
+      info.addResult(INP_FIELD, (String) null);
+      assertEquals("", info.getStringParameter(INP_FIELD));
+    }
+
+    @Test
+    void selectedComboReadsSelectedId() {
+      info.addSelect(INP_COMBO);
+      info.addSelectResult("id1", OPTION_A, true);
+      info.endSelect();
+      assertEquals("id1", info.getStringParameter(INP_COMBO));
+      assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void endSelectWithoutAddSelectLogsOneErrorWithoutStackTrace() {
+      info.endSelect();
+      assertEquals(1, errors.size());
+      assertNull(errors.get(0).getThrown());
+      assertTrue(errors.get(0).getMessage().getFormattedMessage().contains("endSelect"));
     }
   }
 
