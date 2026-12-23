@@ -2,15 +2,23 @@ package org.openbravo.scheduling;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.MockitoAnnotations;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.openbravo.database.SessionInfo;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.quartz.Scheduler;
@@ -136,5 +144,40 @@ public class ProcessMonitorTest {
     assertEquals("00:00:01.050", ProcessMonitor.getDuration(1050));
     assertEquals("00:00:01.005", ProcessMonitor.getDuration(1005));
     assertEquals("00:00:00.005", ProcessMonitor.getDuration(5));
+  }
+
+  /**
+   * Tests that the connection held by the thread since the job started is dropped before the final
+   * status is saved. In a long job that connection can be closed by the server or by a proxy while
+   * it is idle, and saving through it leaves the run in "Processing" (ETP-6954).
+   */
+  @Test
+  public void testJobWasExecutedSavesFinalStatusWithFreshConnection() {
+    // Arrange
+    List<String> calls = new ArrayList<>();
+    JobDataMap mergedData = new JobDataMap();
+    mergedData.put(ProcessBundle.KEY, new HashMap<String, Object>());
+    when(jobExecutionContext.getMergedJobDataMap()).thenReturn(mergedData);
+    ProcessBundle bundle = mock(ProcessBundle.class);
+    when(bundle.getContext()).thenReturn(mock(ProcessContext.class));
+
+    try (MockedStatic<ProcessBundle> bundles = mockStatic(ProcessBundle.class);
+        MockedStatic<SessionInfo> session = mockStatic(SessionInfo.class);
+        MockedStatic<ProcessRunData> runs = mockStatic(ProcessRunData.class)) {
+      bundles.when(() -> ProcessBundle.mapToObject(anyMap())).thenReturn(bundle);
+      session.when(SessionInfo::init).thenAnswer(call -> calls.add("release connection"));
+      runs.when(() -> ProcessRunData.update(any(), any(), any(), any(), any(), any()))
+          .thenAnswer(call -> {
+            calls.add("save " + call.getArgument(2));
+            return 1;
+          });
+
+      // Act
+      processMonitor.jobWasExecuted(jobExecutionContext, null);
+    }
+
+    // Assert
+    assertEquals(Arrays.asList("release connection", "save " + Process.SUCCESS,
+        "release connection"), calls);
   }
 }
