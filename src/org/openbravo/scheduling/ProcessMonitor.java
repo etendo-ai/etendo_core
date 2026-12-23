@@ -179,6 +179,9 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
         executionStatus = SUCCESS;
       }
 
+      // This thread has held its connection since the job started. In a long job it may have been
+      // closed while idle (e.g. by a proxy), so drop it: the status is saved with a fresh one.
+      SessionInfo.init();
       ProcessRunData.update(getConnection(), ctx.getUser(), executionStatus,
           getDuration(jec.getJobRunTime()), bundle.getLog(), executionId);
 
