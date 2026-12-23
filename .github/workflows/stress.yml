@@ -6,7 +6,7 @@ name: Etendo GO stress
 # the measurements and the findings to Datadog. The repository is public, so neither the suite
 # output nor the results are printed or uploaded: they only reach Datadog.
 #
-# Secrets: ETENDOBOT_TOKEN, BITBUCKET_SSH_KEY, LOCALENV_CACHE_RO_KEY, LOCALENV_CACHE_RO_SECRET
+# Secrets: ETENDO_AI_BOT_TOKEN, BITBUCKET_SSH_KEY, LOCALENV_CACHE_RO_KEY, LOCALENV_CACHE_RO_SECRET
 # (building the environment, as in the go pipeline) and DD_API_KEY (Datadog, EU site).
 
 on:
@@ -52,7 +52,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: etendo-ai/etendo_core
-          token: ${{ secrets.ETENDOBOT_TOKEN }}
+          token: ${{ secrets.ETENDO_AI_BOT_TOKEN }}
           ref: ${{ env.CORE_BRANCH }}
           path: etendo_core
 
@@ -60,14 +60,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: etendo-ai/com.etendoerp.go
-          token: ${{ secrets.ETENDOBOT_TOKEN }}
+          token: ${{ secrets.ETENDO_AI_BOT_TOKEN }}
           ref: ${{ env.GO_BRANCH }}
           path: etendo_core/modules/com.etendoerp.go
 
       - name: Build the Etendo GO environment
         uses: ./etendo_core/modules/com.etendoerp.go/.github/actions/etendo-env
         with:
-          etendobot_token: ${{ secrets.ETENDOBOT_TOKEN }}
+          etendobot_token: ${{ secrets.ETENDO_AI_BOT_TOKEN }}
           bitbucket_ssh_key: ${{ secrets.BITBUCKET_SSH_KEY }}
           core_branch: ${{ env.CORE_BRANCH }}
           module_branch: ${{ env.GO_BRANCH }}
