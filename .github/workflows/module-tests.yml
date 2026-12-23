@@ -109,7 +109,7 @@ jobs:
 
       - name: Clonar módulos
         env:
-          GH_TOKEN: ${{ secrets.ETENDOBOT_TOKEN }}
+          GH_TOKEN: ${{ secrets.ETENDO_AI_BOT_TOKEN }}
         run: pipelines/module-tests/clone-modules.sh
 
       - name: Clonar gradle plugin
@@ -121,8 +121,8 @@ jobs:
         env:
           NEXUS_USER: ${{ secrets.NEXUS_USER }}
           NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
-          PACKAGES_USER: ${{ secrets.ETENDO_PACKAGES_TOKEN && github.actor || 'etendobot' }}
-          PACKAGES_TOKEN: ${{ secrets.ETENDO_PACKAGES_TOKEN || secrets.ETENDOBOT_TOKEN }}
+          PACKAGES_USER: ${{ secrets.ETENDO_PACKAGES_TOKEN && github.actor || 'EtendoAI-bot' }}
+          PACKAGES_TOKEN: ${{ secrets.ETENDO_PACKAGES_TOKEN || secrets.ETENDO_AI_BOT_TOKEN }}
         run: |
           cat > buildSrc/gradle.properties <<EOF
           nexusUser=${NEXUS_USER}
