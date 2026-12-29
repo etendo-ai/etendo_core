@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -474,19 +475,6 @@ public class ProcessMonitorTest {
     return errors;
   }
 
-  /** The thread connection is validated and the update is executed once. */
-  @Test
-  public void jobWasExecutedValidatesConnectionBeforeUpdating() {
-    try (MockedStatic<ProcessRunData> runData = mockStatic(ProcessRunData.class);
-        MockedStatic<SessionInfo> sessionInfo = mockStatic(SessionInfo.class);
-        MockedStatic<ProcessBundle> bundleStatic = mockStatic(ProcessBundle.class)) {
-      runJobWasExecuted(bundleStatic, null);
-      sessionInfo.verify(() -> SessionInfo.discardSessionConnectionIfInvalid(5), times(1));
-      runData.verify(() -> ProcessRunData.update(any(), anyString(), anyString(), anyString(),
-          any(), anyString()), times(1));
-    }
-  }
-
   /** The connection is released when registering a misfire fails. */
   @Test
   public void triggerMisfiredReleasesConnectionOnFailure() {
@@ -548,5 +536,33 @@ public class ProcessMonitorTest {
           times(1));
       sessionInfo.verify(SessionInfo::init, times(1));
     }
+  }
+
+  /**
+   * The connection held by the thread since the job started is validated before the final status is
+   * saved. In a long job that connection can be closed by the server or by a proxy while it is
+   * idle, and saving through it leaves the run in "Processing" (ETP-6954). The audit info of the
+   * thread is kept until the status is saved (ETP-6253).
+   */
+  @Test
+  public void jobWasExecutedValidatesConnectionThenSavesThenReleases() {
+    List<String> calls = new ArrayList<>();
+    try (MockedStatic<ProcessRunData> runData = mockStatic(ProcessRunData.class);
+        MockedStatic<SessionInfo> sessionInfo = mockStatic(SessionInfo.class);
+        MockedStatic<ProcessBundle> bundleStatic = mockStatic(ProcessBundle.class)) {
+      sessionInfo.when(() -> SessionInfo.discardSessionConnectionIfInvalid(5))
+          .thenAnswer(call -> calls.add("validate connection"));
+      sessionInfo.when(SessionInfo::init).thenAnswer(call -> calls.add("release connection"));
+      runData.when(() -> ProcessRunData.update(any(), any(), any(), any(), any(), any()))
+          .thenAnswer(call -> {
+            calls.add("save " + call.getArgument(2));
+            return 1;
+          });
+
+      runJobWasExecuted(bundleStatic, null);
+    }
+    assertEquals(
+        Arrays.asList("validate connection", "save " + Process.SUCCESS, "release connection"),
+        calls);
   }
 }

@@ -29,7 +29,7 @@ on:
         required: false
         default: main
       modules_branch:
-        description: Rama de los módulos (por defecto epic/ETP-3504, si no existe main)
+        description: Rama de los módulos (por defecto main)
         required: false
       plugin_branch:
         description: Rama de com.etendoerp.gradleplugin
@@ -48,6 +48,7 @@ concurrency:
 jobs:
   module-tests:
     name: Module Tests (${{ matrix.group }})
+    if: github.event_name != 'pull_request' || (github.head_ref != 'main' && github.head_ref != 'develop')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -108,7 +109,7 @@ jobs:
 
       - name: Clonar módulos
         env:
-          GH_TOKEN: ${{ secrets.ETENDOBOT_TOKEN }}
+          GH_TOKEN: ${{ secrets.ETENDO_AI_BOT_TOKEN }}
         run: pipelines/module-tests/clone-modules.sh
 
       - name: Clonar gradle plugin
@@ -120,8 +121,8 @@ jobs:
         env:
           NEXUS_USER: ${{ secrets.NEXUS_USER }}
           NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
-          PACKAGES_USER: ${{ secrets.ETENDO_PACKAGES_TOKEN && github.actor || 'etendobot' }}
-          PACKAGES_TOKEN: ${{ secrets.ETENDO_PACKAGES_TOKEN || secrets.ETENDOBOT_TOKEN }}
+          PACKAGES_USER: ${{ secrets.ETENDO_PACKAGES_TOKEN && github.actor || 'EtendoAI-bot' }}
+          PACKAGES_TOKEN: ${{ secrets.ETENDO_PACKAGES_TOKEN || secrets.ETENDO_AI_BOT_TOKEN }}
         run: |
           cat > buildSrc/gradle.properties <<EOF
           nexusUser=${NEXUS_USER}

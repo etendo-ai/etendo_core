@@ -194,6 +194,7 @@ import org.junit.platform.suite.api.Suite;
     org.openbravo.client.kernel.KernelUtilsIntegrationTest.class,
     org.openbravo.client.application.report.ReportingUtilsIntegrationTest.class,
     org.openbravo.service.json.DefaultJsonDataServiceIntegrationTest.class,
+    org.openbravo.service.json.JsonToDataConverterConcurrencyTest.class,
     org.openbravo.service.json.DefaultJsonDataServiceLoggingTest.class,
     org.openbravo.email.ResolvedSmtpConfigTest.class,
     org.openbravo.email.SmtpCascadeResolverTest.class,

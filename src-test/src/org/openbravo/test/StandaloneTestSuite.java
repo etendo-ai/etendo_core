@@ -42,6 +42,7 @@ import org.openbravo.client.kernel.KernelUtilsIntegrationTest;
 import org.openbravo.client.application.report.ReportingUtilsIntegrationTest;
 import org.openbravo.database.SessionInfoTest;
 import org.openbravo.service.json.DefaultJsonDataServiceIntegrationTest;
+import org.openbravo.service.json.JsonToDataConverterConcurrencyTest;
 import org.openbravo.service.system.SystemServiceRemoveScheduledJobsTest;
 import org.openbravo.service.json.DefaultJsonDataServiceLoggingTest;
 import org.openbravo.erpCommon.businessUtility.InitialSetupUtilityClientNameIntegrationTest;
@@ -504,6 +505,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
     KernelUtilsIntegrationTest.class,
     ReportingUtilsIntegrationTest.class,
     DefaultJsonDataServiceIntegrationTest.class,
+    JsonToDataConverterConcurrencyTest.class,
     DefaultJsonDataServiceLoggingTest.class,
 
     // Email

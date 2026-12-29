@@ -11,7 +11,7 @@ pipeline {
     BBDD_PASSWORD       = 'tad'
     NEXUS_USER          = credentials('nexus-admin-user')
     NEXUS_PASSWORD      = credentials('nexus-admin-passwd')
-    GITHUB_USER         = 'etendobot'
+    GITHUB_USER         = 'EtendoAI-bot'
     GITHUB_TOKEN        = credentials('github-read-package-token')
     LANG                = 'en_US.UTF-8'
 
@@ -43,7 +43,7 @@ pipeline {
     TRUE  = 'true'
     FALSE = 'false'
 
-    // Jenkins credential stored as base64-encoded string for another Atlassian user, not etendobot
+    // Jenkins credential stored as base64-encoded string for another Atlassian user, not the GitHub bot
     JIRA_ACCESS_TOKEN         = credentials('jira-access-token')
 
     MAIN_BRANCH = 'main'

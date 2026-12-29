@@ -727,6 +727,14 @@ public class HQLDataSourceService extends ReadOnlyDataSourceService {
     boolean checkIsNotNull = false;
     Property property = entity.getProperty(propertyName, checkIsNotNull);
     if (property == null) {
+      // ETP-6748: a sort that is not an entity property goes into the HQL as is, so each of its
+      // comma-separated terms must be a plain sort expression, unless it is the tab's own HQL
+      // order by clause (AD configuration, which may hold functions or a transformer placeholder)
+      if (!isTabOrderByClause(parameters, isDistinctQuery || sortBy != null)) {
+        for (String term : propertyName.split(",")) {
+          AdvancedQueryBuilder.validateSortExpression(term.trim());
+        }
+      }
       orderByClause = ORDERBY + propertyName;
     } else {
       Column column = OBDal.getInstance().get(Column.class, property.getColumnId());
@@ -743,6 +751,16 @@ public class HQLDataSourceService extends ReadOnlyDataSourceService {
       }
     }
     return orderByClause;
+  }
+
+  /**
+   * @return true when the sort comes from _orderBy and it is exactly the HQL order by clause of the
+   *         requested tab
+   */
+  static boolean isTabOrderByClause(Map<String, String> parameters, boolean sortFromClient) {
+    return !sortFromClient && AdvancedQueryBuilder.isTabOrderByClause(
+        parameters.get(JsonConstants.TAB_PARAMETER),
+        parameters.get(JsonConstants.ORDERBY_PARAMETER));
   }
 
   /**

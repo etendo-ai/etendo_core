@@ -238,6 +238,13 @@ public class DataEntityQueryService {
     queryBuilder.setOrderBy(orderBy);
   }
 
+  /**
+   * @see AdvancedQueryBuilder#setTabOrderByClause(String)
+   */
+  public void setTabOrderByClause(String clause) {
+    queryBuilder.setTabOrderByClause(clause);
+  }
+
   public String getEntityName() {
     return entityName;
   }
