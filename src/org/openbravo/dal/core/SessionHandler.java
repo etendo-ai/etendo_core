@@ -92,7 +92,7 @@ public class SessionHandler implements OBNotSingleton {
    */
   public static void deleteSessionHandler() {
     log.debug("Removing sessionhandler");
-    sessionHandler.set(null);
+    sessionHandler.remove();
   }
 
   /**
@@ -196,7 +196,7 @@ public class SessionHandler implements OBNotSingleton {
       checkingSessionDirty.set(true);
       return getSession(pool).isDirty();
     } finally {
-      checkingSessionDirty.set(false);
+      checkingSessionDirty.remove();
     }
   }
 

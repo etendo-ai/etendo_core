@@ -66,6 +66,14 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
 
   public static final String KEY = "org.openbravo.scheduling.ProcessMonitor.KEY";
 
+  private static final int CONNECTION_VALIDATION_TIMEOUT_SECONDS = 5;
+
+  /** A database action that can be retried with a new connection. */
+  @FunctionalInterface
+  interface DbAction {
+    void run() throws ServletException;
+  }
+
   private String name;
 
   private SchedulerContext context;
@@ -127,7 +135,7 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
       return;
     }
     try {
-      log.debug("jobToBeExecuted for process {}}",
+      log.debug("jobToBeExecuted for process {}",
           jec.getTrigger().getJobDataMap().getString(Process.PROCESS_NAME));
     } catch (Exception ignore) {
       // ignore: exception while trying to log
@@ -159,14 +167,17 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
       return;
     }
     try {
-      log.debug("jobToBeExecuted for process {}}",
+      log.debug("jobWasExecuted for process {}",
           jec.getTrigger().getJobDataMap().getString(Process.PROCESS_NAME));
     } catch (Exception ignore) {
       // ignore: exception while trying to log
     }
     final ProcessContext ctx = bundle.getContext();
+    String executionId = null;
     try {
-      final String executionId = (String) jec.get(EXECUTION_ID);
+      SessionInfo.discardSessionConnectionIfInvalid(CONNECTION_VALIDATION_TIMEOUT_SECONDS);
+      executionId = (String) jec.get(EXECUTION_ID);
+      final String runId = executionId;
       Job jobInstance = jec.getJobInstance();
 
       String executionStatus;
@@ -179,19 +190,19 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
         executionStatus = SUCCESS;
       }
 
-      // This thread has held its connection since the job started. In a long job it may have been
-      // closed while idle (e.g. by a proxy), so drop it: the status is saved with a fresh one.
-      SessionInfo.init();
-      ProcessRunData.update(getConnection(), ctx.getUser(), executionStatus,
-          getDuration(jec.getJobRunTime()), bundle.getLog(), executionId);
+      final String finalStatus = executionStatus;
+      runWithReconnect("Updating process run", getProcessName(jec), runId,
+          () -> ProcessRunData.update(getConnection(), ctx.getUser(), finalStatus,
+              getDuration(jec.getJobRunTime()), bundle.getLog(), runId));
 
       if (bundle.getGroupInfo() != null) {
         // Manage Process Group
-        manageGroup(bundle, (jee == null ? SUCCESS : ERROR), executionId);
+        manageGroup(bundle, (jee == null ? SUCCESS : ERROR), executionId, getProcessName(jec));
       }
 
     } catch (Exception e) {
-      log.error(e.getMessage(), e);
+      log.error("Error finishing process {} (execution {}): {}", getProcessName(jec),
+          executionId, e.getMessage(), e);
     } finally {
       // return connection to pool and remove it from current thread
       SessionInfo.init();
@@ -203,6 +214,7 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
     final ProcessBundle bundle = ProcessBundle.mapToObject((Map<String, Object>) trigger.getJobDataMap().get(ProcessBundle.KEY));
     String updatedBy = bundle != null ? bundle.getContext().getUser() : "0";
     try {
+      SessionInfo.discardSessionConnectionIfInvalid(CONNECTION_VALIDATION_TIMEOUT_SECONDS);
       ProcessRequestData.update(getConnection(), COMPLETE, updatedBy, trigger.getKey().getName());
 
     } catch (final ServletException e) {
@@ -220,26 +232,39 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
 
   @Override
   public void triggerMisfired(Trigger trigger) {
+    String executionId = null;
     try {
       log.debug("Misfired process {}, start time {}.",
           trigger.getJobDataMap().getString(Process.PROCESS_NAME), trigger.getStartTime());
 
-      final String executionId = SequenceIdData.getUUID();
+      executionId = SequenceIdData.getUUID();
       ProcessBundle bundle = ProcessBundle.mapToObject((Map<String, Object>) trigger.getJobDataMap().get(ProcessBundle.KEY));
       ProcessContext ctx = bundle.getContext();
+
+      if (isOrphanedRequest(bundle.getProcessRequestId())) {
+        log.debug("Misfired trigger of process request {} whose request does not exist, "
+            + "skipping the misfire run record", bundle.getProcessRequestId());
+        return;
+      }
 
       ProcessRunData.insert(getConnection(), ctx.getOrganization(), ctx.getClient(), ctx.getUser(),
           ctx.getUser(), executionId, Process.MISFIRED, null, null, bundle.getProcessRequestId(),
           null);
     } catch (Exception e) {
-      // ignore: exception while trying to log
+      log.warn("Could not register misfire of process {} (execution {})", getProcessName(trigger),
+          executionId, e);
+    } finally {
+      // return connection to pool and remove it from current thread
+      SessionInfo.init();
     }
-
-    // Not implemented
   }
 
   @Override
   public boolean vetoJobExecution(Trigger trigger, JobExecutionContext jec) {
+    return vetoOrphanedTrigger(trigger, jec) || vetoConcurrentExecution(trigger, jec);
+  }
+
+  private boolean vetoConcurrentExecution(Trigger trigger, JobExecutionContext jec) {
     JobDataMap jobData = trigger.getJobDataMap();
     Boolean preventConcurrentExecutions = (Boolean) jobData
         .get(Process.PREVENT_CONCURRENT_EXECUTIONS);
@@ -305,6 +330,64 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
       return false;
     }
 
+  }
+
+  /**
+   * Removes from Quartz the job of a trigger whose process request no longer exists, so it does not
+   * keep firing and failing to register its process run.
+   *
+   * @return true if the trigger is orphaned and its execution must be vetoed
+   */
+  private boolean vetoOrphanedTrigger(Trigger trigger, JobExecutionContext jec) {
+    try {
+      final JobKey jobKey = trigger.getJobKey();
+      if (!OBScheduler.OB_GROUP.equals(jobKey.getGroup())
+          || !trigger.getJobDataMap().containsKey(ProcessBundle.KEY)) {
+        // not the job of a process request
+        return false;
+      }
+      if (jec.getPreviousFireTime() == null) {
+        // First fire: a missing row can be a request that is not committed yet (for example, one
+        // scheduled by com.smf.jobs inside an open transaction), so it is never removed here.
+        // follow-up: Schedule com.smf.jobs process requests only after commit
+        return false;
+      }
+      if (processRequestExists(jobKey.getName())) {
+        return false;
+      }
+      log.warn("Orphaned trigger removed: process request {} ({}) does not exist anymore",
+          jobKey.getName(), trigger.getJobDataMap().get(Process.PROCESS_NAME));
+      removeOrphanedJob(jec, jobKey);
+      return true;
+    } catch (Exception e) {
+      log.error("Error checking whether the process request of trigger " + trigger.getKey()
+          + " exists", e);
+      return false;
+    }
+  }
+
+  private void removeOrphanedJob(JobExecutionContext jec, JobKey jobKey)
+      throws SchedulerException {
+    try {
+      jec.getScheduler().deleteJob(jobKey);
+    } finally {
+      // return connection to pool and remove it from current thread
+      SessionInfo.init();
+    }
+  }
+
+  private boolean processRequestExists(String requestId) throws ServletException {
+    return ProcessRequestData.select(getConnection(), requestId).id != null;
+  }
+
+  /** Returns true only if the lookup succeeds and the request does not exist. */
+  private boolean isOrphanedRequest(String requestId) {
+    try {
+      return !processRequestExists(requestId);
+    } catch (Exception e) {
+      log.debug("Could not check whether process request {} exists", requestId, e);
+      return false;
+    }
   }
 
   @Override
@@ -404,7 +487,9 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
   }
 
   private void stopConcurrency(Trigger trigger, JobExecutionContext jec, String processName) {
+    String executionId = null;
     try {
+      SessionInfo.discardSessionConnectionIfInvalid(CONNECTION_VALIDATION_TIMEOUT_SECONDS);
       final ProcessBundle bundle = ProcessBundle.mapToObject((Map<String, Object>) jec.getMergedJobDataMap().get(ProcessBundle.KEY));
       if (!trigger.mayFireAgain()) {
         String updatedBy = bundle != null ? bundle.getContext().getUser() : "0";
@@ -415,7 +500,7 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
       // Create a process run as error
       if (bundle != null) {
         final ProcessContext ctx = bundle.getContext();
-        final String executionId = SequenceIdData.getUUID();
+        executionId = SequenceIdData.getUUID();
         ProcessRunData.insert(getConnection(), ctx.getOrganization(), ctx.getClient(),
             ctx.getUser(), ctx.getUser(), executionId, PROCESSING, null, null,
             trigger.getKey().getName(), jec.getScheduler().getSchedulerInstanceId());
@@ -424,13 +509,14 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
 
         if (bundle.getGroupInfo() != null) {
           // Manage Process Group
-          manageGroup(bundle, Process.ERROR, executionId);
+          manageGroup(bundle, Process.ERROR, executionId, processName);
         }
       }
 
     } catch (Exception e) {
-      log.error("Error updating context for non executed process due to concurrency {}",
-          processName, e);
+      log.error(
+          "Error updating context for non executed process due to concurrency {} (execution {})",
+          processName, executionId, e);
     } finally {
       // return connection to pool and remove it from current thread only in case the process is
       // not going to be executed because of concurrency, other case leave the connection to be
@@ -537,22 +623,57 @@ class ProcessMonitor implements SchedulerListener, JobListener, TriggerListener 
    *          the status of the execution Process.SUCCESS or Process.ERROR
    * @param executionId
    *          the AD_ProcessRun_ID if needed to update the Process Run info
+   * @param processName
+   *          the name of the process, used in the logs
    * @throws Exception
    */
-  private void manageGroup(ProcessBundle bundle, String status, String executionId)
+  private void manageGroup(ProcessBundle bundle, String status, String executionId,
+      String processName)
       throws Exception {
     GroupInfo groupInfo = bundle.getGroupInfo();
     groupInfo.logProcess(status);
-    ProcessRunData.updateGroup(getConnection(), groupInfo.getProcessRun().getId(), executionId);
+    runWithReconnect("Updating process group run", processName, executionId, () -> ProcessRunData
+        .updateGroup(getConnection(), groupInfo.getProcessRun().getId(), executionId));
 
     // Execute next process
     String result = groupInfo.executeNextProcess();
     if (result.equals(GroupInfo.END)) {
       // End of process group execution
-      ProcessRunData.update(getConnection(), bundle.getContext().getUser(), groupInfo.getStatus(),
-          getDuration(groupInfo.getDuration()), groupInfo.getLog(),
-          groupInfo.getProcessRun().getId());
+      runWithReconnect("Closing process group run", processName, executionId,
+          () -> ProcessRunData.update(getConnection(), bundle.getContext().getUser(),
+              groupInfo.getStatus(), getDuration(groupInfo.getDuration()), groupInfo.getLog(),
+              groupInfo.getProcessRun().getId()));
     }
 
+  }
+
+  private String getProcessName(JobExecutionContext jec) {
+    return jec.getTrigger() == null ? null : getProcessName(jec.getTrigger());
+  }
+
+  private String getProcessName(Trigger trigger) {
+    try {
+      return trigger.getJobDataMap().getString(Process.PROCESS_NAME);
+    } catch (Exception e) {
+      // ignore: only used for logging, must never throw
+      return null;
+    }
+  }
+
+  /**
+   * Runs the action and, if it fails, discards the thread-bound connection (keeping the rest of the
+   * session/audit information of the thread) and retries it exactly once, so a new validated
+   * connection is taken from the pool. A second failure is propagated.
+   */
+  private void runWithReconnect(String what, String processName, String executionId,
+      DbAction action) throws ServletException {
+    try {
+      action.run();
+    } catch (ServletException e) {
+      log.warn("{} failed for process {} (execution {}), retrying once with a new connection: {}",
+          what, processName, executionId, e.getMessage());
+      SessionInfo.discardSessionConnection();
+      action.run();
+    }
   }
 }

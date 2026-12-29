@@ -19,9 +19,11 @@ import javax.servlet.ServletContextListener;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.openbravo.dal.core.DalThreadCleaner;
 import org.openbravo.dal.service.OBDal;
 import org.openbravo.scheduling.OBScheduler;
 import org.quartz.Scheduler;
+import org.quartz.SchedulerException;
 import org.quartz.impl.StdSchedulerFactory;
 
 /**
@@ -44,6 +46,15 @@ public class OBSchedulerInitializerListener implements ServletContextListener {
 
   @Override
   public void contextInitialized(ServletContextEvent sce) {
+    try {
+      initializeScheduler(sce);
+    } finally {
+      // runs after the explicit commits done while initializing
+      DalThreadCleaner.getInstance().cleanLifecycleThread();
+    }
+  }
+
+  private void initializeScheduler(ServletContextEvent sce) {
 
     log.info("Quartz Initializer Servlet loaded, initializing " + "Scheduler...");
 
@@ -72,41 +83,7 @@ public class OBSchedulerInitializerListener implements ServletContextListener {
       // Should the Scheduler being started now or later
       final String startOnLoad = servletContext.getInitParameter("start-scheduler-on-load");
 
-      int startDelay = 0;
-      final String startDelayS = servletContext.getInitParameter("start-delay-seconds");
-      try {
-        if (startDelayS != null && startDelayS.trim().length() > 0) {
-          startDelay = Integer.parseInt(startDelayS);
-        }
-      } catch (final Exception e) {
-        log.error("Cannot parse value of 'start-delay-seconds' to an integer: " + startDelayS
-            + ", defaulting to 5 seconds.", e);
-        startDelay = 5;
-      }
-
-      /*
-       * If the "start-scheduler-on-load" init-parameter is not specified, the scheduler will be
-       * started. This is to maintain backwards compatibility.
-       * start-scheduler-on-load controls the starting of the scheduler across all the nodes in
-       * the cluster. The configuration parameter background.policy controls the starting of the
-       * scheduler in a specific instance of the cluster.
-       * Even if the instance is not started on application startup, it can be started later by
-       * using the JMX OBScheduler MBean.
-       */
-      if ((startOnLoad == null || (Boolean.parseBoolean(startOnLoad)))
-          && !OBScheduler.isNoExecuteBackgroundPolicy()) {
-        if (startDelay <= 0) {
-          // Start now
-          scheduler.start();
-          log.info("Scheduler has been started...");
-        } else {
-          // Start delayed
-          scheduler.startDelayed(startDelay);
-          log.info("Scheduler will start in " + startDelay + " seconds.");
-        }
-      } else {
-        log.info("Scheduler has not been started. Start the scheduler calling start() on the OBScheduler MBean");
-      }
+      startScheduler(startOnLoad, readStartDelay(servletContext));
 
       String factoryKey = servletContext.getInitParameter("servlet-context-factory-key");
       if (factoryKey == null) {
@@ -125,43 +102,88 @@ public class OBSchedulerInitializerListener implements ServletContextListener {
       log.info("Initalizing singleton instance of " + OBScheduler.class.getName());
       OBScheduler.getInstance().initialize(scheduler);
 
-      // Update Interrupted Process Instance's End time with current time.
-      try (Connection connection = OBDal.getInstance().getConnection()) {
-        if (connection != null) {
-          PreparedStatement ps = null;
-          try {
-            final String schedulerInstanceId = scheduler.getSchedulerInstanceId();
-            //@formatter:off
-            String query = ""
-              + "update ad_process_run"
-              + "  set end_time=NOW(), status='SYR'"
-              + " where status='PRC'"
-              + "   and end_time is null"
-              + "   and scheduler_instance=?";
-            //@formatter:on
-            ps = connection.prepareStatement(query);
-            ps.setString(1, schedulerInstanceId);
-            int n = ps.executeUpdate();
-            if (n > 0) {
-              log.info(n
-                  + " background processes were in execution before Tomcat start, they have been marked as 'System Restarted' ");
-            }
-          } finally {
-            if (ps != null && !ps.isClosed()) {
-              ps.close();
-            }
-            OBDal.getInstance().flush();
-            OBDal.getInstance().commitAndClose();
-          }
-        } else {
-          System.out.println("Connection Failed!");
-        }
-
-      } catch (Exception e) {
-        log.error("Error updating Process Instance " + e.toString(), e);
-      }
+      markInterruptedProcesses();
     } catch (final Exception e) {
       log.error("Quartz Scheduler failed to initialize: " + e.toString(), e);
+    }
+  }
+
+  private int readStartDelay(ServletContext servletContext) {
+    int startDelay = 0;
+    final String startDelayS = servletContext.getInitParameter("start-delay-seconds");
+    try {
+      if (startDelayS != null && startDelayS.trim().length() > 0) {
+        startDelay = Integer.parseInt(startDelayS);
+      }
+    } catch (final NumberFormatException e) {
+      log.error("Cannot parse value of 'start-delay-seconds' to an integer: " + startDelayS
+          + ", defaulting to 5 seconds.", e);
+      startDelay = 5;
+    }
+    return startDelay;
+  }
+
+  private void startScheduler(String startOnLoad, int startDelay) throws SchedulerException {
+    /*
+     * If the "start-scheduler-on-load" init-parameter is not specified, the scheduler will be
+     * started. This is to maintain backwards compatibility.
+     * start-scheduler-on-load controls the starting of the scheduler across all the nodes in
+     * the cluster. The configuration parameter background.policy controls the starting of the
+     * scheduler in a specific instance of the cluster.
+     * Even if the instance is not started on application startup, it can be started later by
+     * using the JMX OBScheduler MBean.
+     */
+    if ((startOnLoad == null || (Boolean.parseBoolean(startOnLoad)))
+        && !OBScheduler.isNoExecuteBackgroundPolicy()) {
+      if (startDelay <= 0) {
+        // Start now
+        scheduler.start();
+        log.info("Scheduler has been started...");
+      } else {
+        // Start delayed
+        scheduler.startDelayed(startDelay);
+        log.info("Scheduler will start in " + startDelay + " seconds.");
+      }
+    } else {
+      log.info("Scheduler has not been started. Start the scheduler calling start() on the OBScheduler MBean");
+    }
+  }
+
+  /** Update Interrupted Process Instance's End time with current time. */
+  private void markInterruptedProcesses() {
+    try (Connection connection = OBDal.getInstance().getConnection()) {
+      if (connection != null) {
+        PreparedStatement ps = null;
+        try {
+          final String schedulerInstanceId = scheduler.getSchedulerInstanceId();
+          //@formatter:off
+          String query = ""
+            + "update ad_process_run"
+            + "  set end_time=NOW(), status='SYR'"
+            + " where status='PRC'"
+            + "   and end_time is null"
+            + "   and scheduler_instance=?";
+          //@formatter:on
+          ps = connection.prepareStatement(query);
+          ps.setString(1, schedulerInstanceId);
+          int n = ps.executeUpdate();
+          if (n > 0) {
+            log.info(n
+                + " background processes were in execution before Tomcat start, they have been marked as 'System Restarted' ");
+          }
+        } finally {
+          if (ps != null && !ps.isClosed()) {
+            ps.close();
+          }
+          OBDal.getInstance().flush();
+          OBDal.getInstance().commitAndClose();
+        }
+      } else {
+        log.error("Connection Failed!");
+      }
+
+    } catch (Exception e) {
+      log.error("Error updating Process Instance " + e.toString(), e);
     }
   }
 

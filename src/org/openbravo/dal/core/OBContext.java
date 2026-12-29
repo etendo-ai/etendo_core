@@ -380,11 +380,12 @@ public class OBContext implements OBNotSingleton, Serializable {
    */
   public static void clearAdminModeStack() {
     for (AdminType type : AdminType.values()) {
-      Stack<OBAdminMode> stack = getAdminModeStack(type);
-      if (!stack.isEmpty()) {
+      Stack<OBAdminMode> stack = type.stack.get();
+      if (stack != null && !stack.isEmpty()) {
         printUnbalancedWarning(false, type);
       }
-      stack.clear();
+      // remove the ThreadLocal value instead of just emptying it, so nothing is left in the thread
+      type.stack.remove();
       type.trace.remove();
     }
 

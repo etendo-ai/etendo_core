@@ -24,6 +24,7 @@ import javax.servlet.ServletContextListener;
 
 import org.openbravo.base.weld.WeldUtils;
 import org.openbravo.cluster.ClusterServiceManager;
+import org.openbravo.dal.core.DalThreadCleaner;
 
 /**
  * Initializes the import process layer by calling {@link ImportEntryManager#start()} and
@@ -39,15 +40,24 @@ public class ImportProcessContextListener implements ServletContextListener {
 
   @Override
   public void contextInitialized(ServletContextEvent event) {
-    importEntryManager = WeldUtils.getInstanceFromStaticBeanManager(ImportEntryManager.class);
-    importEntryManager.start();
-    clusterServiceManager = WeldUtils.getInstanceFromStaticBeanManager(ClusterServiceManager.class);
-    clusterServiceManager.start();
+    try {
+      importEntryManager = WeldUtils.getInstanceFromStaticBeanManager(ImportEntryManager.class);
+      importEntryManager.start();
+      clusterServiceManager = WeldUtils
+          .getInstanceFromStaticBeanManager(ClusterServiceManager.class);
+      clusterServiceManager.start();
+    } finally {
+      DalThreadCleaner.getInstance().cleanLifecycleThread();
+    }
   }
 
   @Override
   public void contextDestroyed(ServletContextEvent event) {
-    importEntryManager.shutdown();
-    clusterServiceManager.shutdown();
+    try {
+      importEntryManager.shutdown();
+      clusterServiceManager.shutdown();
+    } finally {
+      DalThreadCleaner.getInstance().cleanLifecycleThread();
+    }
   }
 }
