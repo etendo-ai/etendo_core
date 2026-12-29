@@ -79,6 +79,7 @@ import org.openbravo.scheduling.quartz.OpenbravoOracleJDBCDelegateTest;
 import org.openbravo.scheduling.quartz.OpenbravoPostgreJDBCDelegateTest;
 import org.openbravo.scheduling.trigger.MisfirePolicyTest;
 import org.openbravo.scheduling.trigger.TriggerProviderTest;
+import org.openbravo.test.accounting.DocInOutConfirmationTest;
 import org.openbravo.test.accounting.PostDocumentTest;
 import org.openbravo.test.accounting.PostedNoDocConfigTest;
 import org.openbravo.test.accounting.RecordID2Test;
@@ -347,6 +348,7 @@ import org.openbravo.userinterface.selectors.test.ExpressionsTest;
 
     // Accounting
     RecordID2Test.class, //
+    DocInOutConfirmationTest.class,
     PostDocumentTest.class, //
 
 

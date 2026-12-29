@@ -499,7 +499,7 @@ public class DocInOut extends AcctServer {
                 parameters.put("product", inOutLine.getProduct().getIdentifier());
                 parameters.put("line", inOutLine.getLineNo().toString());
                 setMessageResult(conn, STATUS_NoRelatedPO, "error", parameters);
-                throw new IllegalStateException();
+                return false;
               }
               trxCost = inOutLine.getMovementQuantity().multiply(ol.getUnitPrice());
             } else {
@@ -524,7 +524,7 @@ public class DocInOut extends AcctServer {
                 Map<String, String> parameters = getInvalidCostParameters(
                     inOutLine.getProduct().getIdentifier(), DateAcct);
                 setMessageResult(conn, STATUS_InvalidCost, "error", parameters);
-                throw new IllegalStateException();
+                return false;
               } else {
                 Currency currency = legalEntity.getCurrency() != null ? legalEntity.getCurrency()
                     : legalEntity.getClient().getCurrency();
