@@ -803,6 +803,10 @@ public abstract class AcctServer {
         }
       } catch (Exception e) {
         errors++;
+        if (StringUtils.isEmpty(getStatus())) {
+          // POSTED is not nullable: a failed save would leave the document locked in processing
+          setStatus(STATUS_Error);
+        }
         save(conn, vars.getUser());
         log4j.error("An error ocurred posting RecordId: " + strClave + " - tableId: " + AD_Table_ID,
             e);
@@ -1252,7 +1256,7 @@ public abstract class AcctServer {
             return getStatus();
           }
         } catch (Exception e) {
-          log4j.error("Error while creating new instance for AcctProcessTemplate - %s", e);
+          log4j.error("Error while creating new instance for AcctProcessTemplate", e);
           return AcctServer.STATUS_Error;
         }
       }
@@ -1276,7 +1280,8 @@ public abstract class AcctServer {
     try {
       m_fact[acctSchemaIndex] = createFact(m_as[acctSchemaIndex], conn, con, vars);
     } catch (OBException e) {
-      log4j.warn("Accounting process failed. RecordID: %s - TableId: %s - %s", Record_ID, AD_Table_ID, e);
+      log4j.warn("Accounting process failed. RecordID: {} - TableId: {} - {}", Record_ID,
+          AD_Table_ID, e.toString(), e);
       String strMessageError = e.getMessage();
       if (messageResult == null || StringUtils.isBlank(messageResult.getMessage())) {
         setMessageResult(OBMessageUtils.translateError(strMessageError));
@@ -1292,8 +1297,9 @@ public abstract class AcctServer {
           return STATUS_Error;
       }
     } catch (Exception e) {
-      log4j.warn("Accounting process failed. RecordID: %s - TableId: %s - %s", Record_ID, AD_Table_ID, e);
-      return STATUS_Error;
+      log4j.warn("Accounting process failed. RecordID: {} - TableId: {} - {}", Record_ID,
+          AD_Table_ID, e.toString(), e);
+      return STATUS_NotCalculatedCost.equals(getStatus()) ? STATUS_NotCalculatedCost : STATUS_Error;
     }
     return null;
   }

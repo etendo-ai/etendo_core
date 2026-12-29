@@ -253,6 +253,9 @@ public class DocMovement extends AcctServer {
 
     if (OBDal.getInstance()
         .createQuery(MaterialTransaction.class, hql)
+        // Background posting runs as System, whose readable clients hide the tenant's transactions
+        .setFilterOnReadableClients(false)
+        .setFilterOnReadableOrganization(false)
         .setNamedParameter("recordId", strRecordId)
         .setMaxResult(1)
         .uniqueResult() == null) {
