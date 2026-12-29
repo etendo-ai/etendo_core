@@ -19,6 +19,10 @@ package org.openbravo.test.accounting;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
@@ -69,7 +73,7 @@ public class DocInOutConfirmationTest extends OBBaseTest {
   private static final String ROLE_ID = "4028E6C72959682B01295A071429011E";
   private static final String USER_ID = "100";
 
-  private static final String SHIPMENT_TEMPLATE_ID = "C395657B66FB4703A0D7F76876527D0D";
+  private static final String SHIPMENT_TEMPLATE_ID = "8BEAC8CAFFCE444FA15D0170F897B641";
   private static final String SERVICE_PRODUCT_ID = "4028E6C72959682B01295ADC195D021E";
   private static final String MOVEMENT_ID = "366B4B3EA3C041798D8D90A21BE5C192";
 
@@ -183,11 +187,28 @@ public class DocInOutConfirmationTest extends OBBaseTest {
     assertEquals(AcctServer.STATUS_NotCalculatedCost, postedStatusOfMovement());
   }
 
-  private void assertUnconvertibleCostSavesError(boolean background) throws Exception {
+  /** DocInOut returns false with no status when its query fails with a ServletException. */
+  @Test
+  public void rejectionWithoutStatusSavesErrorAndUnlocksTheDocument() throws Exception {
+    String shipmentId = createShipment(false);
+    setSystemContext();
+    AcctServer server = spy(newServer(SHIPMENT_TABLE_ID));
+    doReturn(false).when(server).getDocumentConfirmation(any(), anyString());
+
+    post(server, shipmentId);
+
+    assertSavedAsError(shipmentId);
+  }
+
+  private void assertUnconvertibleCostSavesError(boolean systemContext) throws Exception {
     String shipmentId = createShipment(false);
     addCost(shipmentId, ORG_ID, FAR_AHEAD, "JPY");
-    post(SHIPMENT_TABLE_ID, shipmentId, background);
+    post(SHIPMENT_TABLE_ID, shipmentId, systemContext);
 
+    assertSavedAsError(shipmentId);
+  }
+
+  private void assertSavedAsError(String shipmentId) throws SQLException {
     assertEquals("posted, processing", List.of(AcctServer.STATUS_Error + "|N"),
         query("SELECT posted, processing FROM m_inout WHERE m_inout_id = ?", shipmentId));
   }
@@ -212,8 +233,7 @@ public class DocInOutConfirmationTest extends OBBaseTest {
   }
 
   private Confirmation confirm(String shipmentId) throws Exception {
-    AcctServer server = AcctServer.get(SHIPMENT_TABLE_ID, CLIENT_ID, "0",
-        new DalConnectionProvider(false));
+    AcctServer server = newServer(SHIPMENT_TABLE_ID);
     server.Record_ID = shipmentId;
     Confirmation result = new Confirmation();
     result.confirmed = server.getDocumentConfirmation(new DalConnectionProvider(false), shipmentId);
@@ -221,15 +241,21 @@ public class DocInOutConfirmationTest extends OBBaseTest {
     return result;
   }
 
-  private void post(String tableId, String recordId, boolean background) throws Exception {
-    if (background) {
+  /** Posts as the scheduled batch does: a new AcctServer that is not flagged as background. */
+  private void post(String tableId, String recordId, boolean systemContext) throws Exception {
+    if (systemContext) {
       setSystemContext();
     }
-    DalConnectionProvider provider = new DalConnectionProvider(false);
-    AcctServer server = AcctServer.get(tableId, CLIENT_ID, "0", provider);
-    server.setBackground(background);
-    server.post(recordId, false, new VariablesSecureApp(USER_ID, CLIENT_ID, "0"), provider,
-        OBDal.getInstance().getConnection(false));
+    post(newServer(tableId), recordId);
+  }
+
+  private static AcctServer newServer(String tableId) throws Exception {
+    return AcctServer.get(tableId, CLIENT_ID, "0", new DalConnectionProvider(false));
+  }
+
+  private static void post(AcctServer server, String recordId) throws Exception {
+    server.post(recordId, false, new VariablesSecureApp(USER_ID, CLIENT_ID, "0"),
+        new DalConnectionProvider(false), OBDal.getInstance().getConnection(false));
     OBDal.getInstance().flush();
   }
 

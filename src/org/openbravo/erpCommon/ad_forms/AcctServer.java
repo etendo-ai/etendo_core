@@ -803,10 +803,6 @@ public abstract class AcctServer {
         }
       } catch (Exception e) {
         errors++;
-        if (StringUtils.isEmpty(getStatus())) {
-          // POSTED is not nullable: a failed save would leave the document locked in processing
-          setStatus(STATUS_Error);
-        }
         save(conn, vars.getUser());
         log4j.error("An error ocurred posting RecordId: " + strClave + " - tableId: " + AD_Table_ID,
             e);
@@ -970,6 +966,10 @@ public abstract class AcctServer {
    * @return true if saved
    */
   private final boolean save(ConnectionProvider conn, String strUser) {
+    if (StringUtils.isEmpty(Status)) {
+      // POSTED is not nullable: a failed update would leave the document locked in processing
+      Status = STATUS_Error;
+    }
     int no = 0;
     try {
       no = AcctServerData.updateSave(conn, tableName, Status, strUser, Record_ID);
