@@ -11,17 +11,27 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -29,11 +39,14 @@ import org.junit.runner.RunWith;
 import org.mockito.MockedStatic;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.objenesis.ObjenesisStd;
+import org.openbravo.base.exception.OBException;
+import org.openbravo.base.secureApp.VariablesSecureApp;
 import org.openbravo.dal.core.OBContext;
 import org.openbravo.dal.service.OBCriteria;
 import org.openbravo.dal.service.OBDal;
 import org.openbravo.dal.service.OBQuery;
 import org.openbravo.database.ConnectionProvider;
+import org.openbravo.erpCommon.utility.OBError;
 import org.openbravo.model.common.currency.ConversionRateDoc;
 import org.openbravo.model.common.currency.Currency;
 
@@ -536,5 +549,80 @@ public class AcctServerTest {
       generalRate.verify(() -> AcctServer.getConvertedAmt(anyString(), anyString(), anyString(),
           any(), any(), any(), any(), any(ConnectionProvider.class)), never());
     }
+  }
+
+  @Test
+  public void createFactsWarnsWithIdsAndCauseOnBusinessError() throws Exception {
+    assertSingleWarningWithIdsAndCause(new OBException("@PeriodNotAvailable@"));
+  }
+
+  @Test
+  public void createFactsWarnsWithIdsAndCauseOnUnexpectedError() throws Exception {
+    assertSingleWarningWithIdsAndCause(new IllegalStateException("boom"));
+  }
+
+  @Test
+  public void createFactsKeepsNotCalculatedCostStatusOnUnexpectedError() throws Exception {
+    AcctServer doc = failingDocument(new IllegalStateException("boom"));
+    doc.setStatus(AcctServer.STATUS_NotCalculatedCost);
+
+    assertEquals(AcctServer.STATUS_NotCalculatedCost, invokeCreateFacts(doc));
+  }
+
+  @Test
+  public void createFactsReturnsErrorWhenThereIsNoPreviousStatus() throws Exception {
+    AcctServer doc = failingDocument(new IllegalStateException("boom"));
+
+    assertEquals(AcctServer.STATUS_Error, invokeCreateFacts(doc));
+  }
+
+  private void assertSingleWarningWithIdsAndCause(RuntimeException failure) throws Exception {
+    AcctServer doc = failingDocument(failure);
+    List<LogEvent> warnings = new ArrayList<>();
+    AbstractAppender appender = new AbstractAppender("createFactsCapture", null, null, true,
+        Property.EMPTY_ARRAY) {
+      @Override
+      public void append(LogEvent event) {
+        if (Level.WARN.equals(event.getLevel())) {
+          warnings.add(event.toImmutable());
+        }
+      }
+    };
+    appender.start();
+    org.apache.logging.log4j.core.Logger logger = (org.apache.logging.log4j.core.Logger) LogManager
+        .getLogger(AcctServer.class);
+    logger.addAppender(appender);
+    try {
+      invokeCreateFacts(doc);
+    } finally {
+      logger.removeAppender(appender);
+      appender.stop();
+    }
+
+    assertEquals(1, warnings.size());
+    String message = warnings.get(0).getMessage().getFormattedMessage();
+    assertTrue(message, message.contains("RECORD-ID") && message.contains("TABLE-ID"));
+    assertEquals(failure, warnings.get(0).getThrown());
+  }
+
+  private AcctServer failingDocument(RuntimeException failure) throws Exception {
+    AcctServer doc = spy(instance);
+    doc.Record_ID = "RECORD-ID";
+    doc.AD_Table_ID = "TABLE-ID";
+    doc.m_as = new AcctSchema[1];
+    doc.m_fact = new Fact[1];
+    // A message already set keeps the business error branch from translating it against the DB.
+    OBError error = new OBError();
+    error.setMessage("already set");
+    doc.setMessageResult(error);
+    doThrow(failure).when(doc).createFact(any(), any(), any(), any());
+    return doc;
+  }
+
+  private String invokeCreateFacts(AcctServer doc) throws Exception {
+    Method method = AcctServer.class.getDeclaredMethod("createFacts", int.class,
+        ConnectionProvider.class, Connection.class, VariablesSecureApp.class);
+    method.setAccessible(true);
+    return (String) method.invoke(doc, 0, null, null, null);
   }
 }

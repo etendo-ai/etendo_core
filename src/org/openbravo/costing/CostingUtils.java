@@ -325,6 +325,8 @@ public class CostingUtils {
 
     List<Costing> obcCostingList = obcCosting
         .add(Restrictions.eq(Costing.PROPERTY_ORGANIZATION, org))
+        // Background posting runs as System, whose readable clients hide the tenant's costs
+        .setFilterOnReadableClients(false)
         .setFilterOnReadableOrganization(false)
         .setMaxResults(2)
         .list();

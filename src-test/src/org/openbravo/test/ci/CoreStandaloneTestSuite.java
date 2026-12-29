@@ -101,6 +101,7 @@ import org.junit.platform.suite.api.Suite;
     org.openbravo.test.xml.DefaultsDataset.class,
     org.openbravo.test.preference.PreferenceTest.class,
     org.openbravo.test.accounting.RecordID2Test.class,
+    org.openbravo.test.accounting.DocInOutConfirmationTest.class,
     org.openbravo.test.accounting.PostDocumentTest.class,
     org.openbravo.test.inventoryStatus.InventoryStatusTest.class,
     org.openbravo.test.productStatus.ProductStatusTest.class,
